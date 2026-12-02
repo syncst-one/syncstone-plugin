@@ -55,12 +55,13 @@ jobs:
             main.js
             manifest.json
             styles.css
-      # Release notes written for users: release-notes/<version>.md if it exists, otherwise GitHub's list of changes.
+      # Release notes: a stable release gets the text written for users (release-notes/<version>.md if it exists),
+      # a beta only GitHub's comparison link ("Full Changelog: previous...this").
       - name: Release notes
         id: notes
         run: |
           f="release-notes/${{ steps.version.outputs.version }}.md"
-          if [ -f "$f" ]; then echo "file=$f" >> "$GITHUB_OUTPUT"; fi
+          if [ "${{ steps.version.outputs.prerelease }}" != "true" ] && [ -f "$f" ]; then echo "file=$f" >> "$GITHUB_OUTPUT"; fi
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.version }}
