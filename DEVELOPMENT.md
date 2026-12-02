@@ -32,7 +32,8 @@ version. GitHub's "Latest" label plays no part in it.
    repository keeps the last stable version, so the directory never offers a beta.
 3. Testers add `syncst-one/syncstone-plugin` in BRAT ("latest version", pre-releases included) and point the plugin at
    the dev server (Settings, Advanced, self-hosting). Next round: `-beta.2`, ...
-4. Write in the release notes what changed and what to try.
+4. A beta gets no release notes text, only GitHub's comparison link ("Full Changelog: previous...this"). What
+   changed goes into the notes of the next stable release.
 
 **Stable**, for everybody:
 
