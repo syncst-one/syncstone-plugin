@@ -145,10 +145,10 @@
   font-size: 9px;
 }
 
-/* ---- Live collaboration: remote cursors (y-codemirror.next) ---------------
-   The library renders a caret plus a name flag (`.cm-ySelectionInfo`) but
-   hides the flag until hover and styles it with a serif font. Show the device
-   name permanently, in the interface font, so it works like Word/Canva. */
+/* ---- Live collaboration: remote cursors (src/collab/remoteSelections.ts) ---
+   Other devices' carets are drawn on a layer above the text, each with a name
+   flag (`.cm-ySelectionInfo`). Shown permanently, in the interface font, so it
+   works like Word/Canva. */
 
 .cm-editor .cm-ySelectionInfo {
   opacity: 1 !important;
@@ -157,7 +157,7 @@
   font-weight: 600 !important;
   line-height: 1.3 !important;
   top: -1.5em !important;
-  left: -2px !important;
+  left: -1px !important;
   padding: 0 5px !important;
   border-radius: 3px 3px 3px 0;
   pointer-events: none;
