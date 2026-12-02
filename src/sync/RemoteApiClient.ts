@@ -117,13 +117,13 @@ export class RemoteApiClient {
 
   private get serverUrl(): string {
     const url = this.getServerUrl();
-    if (!url) throw new Error("Syncstone: Server-URL ist nicht konfiguriert.");
+    if (!url) throw new Error(t("p.err.noServerUrl"));
     return url;
   }
 
   private get token(): string {
     const token = this.getSessionToken();
-    if (!token) throw new Error("Syncstone: nicht angemeldet.");
+    if (!token) throw new Error(t("p.err.notSignedIn"));
     return token;
   }
 

@@ -21,7 +21,7 @@ export class AuthClient {
 
   private get serverUrl(): string {
     const url = this.getServerUrl();
-    if (!url) throw new Error("Syncstone: Server-URL ist nicht konfiguriert.");
+    if (!url) throw new Error(t("p.err.noServerUrl"));
     return url;
   }
 

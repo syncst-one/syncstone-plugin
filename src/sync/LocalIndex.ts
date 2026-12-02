@@ -7,6 +7,7 @@
  * `idb` - it's a handful of methods, and `indexedDB` is available
  * identically in the Electron renderer and the Capacitor WebView.
  */
+import { t } from "../i18n/index.js";
 
 export interface LocalIndexRecord {
   fileId: string;
@@ -74,7 +75,7 @@ export class LocalIndex {
         if (!db.objectStoreNames.contains(BASE_STORE)) db.createObjectStore(BASE_STORE, { keyPath: "fileId" });
       };
       request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error ?? new Error("Syncstone: IndexedDB konnte nicht geöffnet werden."));
+      request.onerror = () => reject(request.error ?? new Error(t("p.err.indexOpen")));
     });
   }
 
@@ -84,7 +85,7 @@ export class LocalIndex {
   }
 
   private store(mode: IDBTransactionMode): IDBObjectStore {
-    if (!this.db) throw new Error("Syncstone: LocalIndex ist nicht geöffnet - open() wurde nicht aufgerufen.");
+    if (!this.db) throw new Error(t("p.err.indexClosed"));
     return this.db.transaction(STORE_NAME, mode).objectStore(STORE_NAME);
   }
 
@@ -133,7 +134,7 @@ export class LocalIndex {
   }
 
   private baseStore(mode: IDBTransactionMode): IDBObjectStore {
-    if (!this.db) throw new Error("Syncstone: LocalIndex ist nicht geöffnet - open() wurde nicht aufgerufen.");
+    if (!this.db) throw new Error(t("p.err.indexClosed"));
     return this.db.transaction(BASE_STORE, mode).objectStore(BASE_STORE);
   }
 
@@ -154,7 +155,7 @@ export class LocalIndex {
       const request = indexedDB.deleteDatabase(`websync-index-${vaultId}`);
       request.onsuccess = () => resolve();
       request.onerror = () =>
-        reject(request.error ?? new Error("Syncstone: IndexedDB-Datenbank konnte nicht gelöscht werden."));
+        reject(request.error ?? new Error(t("p.err.indexDelete")));
       request.onblocked = () => resolve();
     });
   }

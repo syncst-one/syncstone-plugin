@@ -113,7 +113,7 @@ export class HistoryDiffView extends ItemView {
       const record = await this.plugin.localIndex?.get(entry.fileId);
       let newPath: string | null = null;
       if (!record && entry.path && (await this.app.vault.adapter.exists(normalizePath(entry.path)))) {
-        newPath = await this.freePath(entry.path, "wiederhergestellt");
+        newPath = await this.freePath(entry.path, t("p.restoredSuffix"));
       }
       const encrypted = newPath ? await this.plugin.cryptoService.encryptPath(newPath) : undefined;
       let appliedLive = false;
@@ -240,7 +240,7 @@ export class HistoryDiffView extends ItemView {
         restore.onclick = () => void this.restore(entry);
       } else {
         setIcon(restore.createSpan(), "rotate-ccw");
-        restore.createSpan({ text: " Wiederherstellen" });
+        restore.createSpan({ text: ` ${t("p.restore")}` });
         restore.onclick = () => {
           this.confirming = true;
           this.render();
