@@ -219,7 +219,45 @@ const redraw = (update: ViewUpdate): boolean =>
   update.geometryChanged ||
   update.transactions.some((tr) => tr.annotation(refresh) === true);
 
-/** Tinted ranges. Above the text with a translucent colour, so code blocks or callouts with a background can't hide them. */
+/** Where a layer's (0, 0) is on screen - CodeMirror's own markers are measured from here too. */
+const layerBase = (view: EditorView): { left: number; top: number } => {
+  const rect = view.scrollDOM.getBoundingClientRect();
+  return { left: rect.left - view.scrollDOM.scrollLeft * view.scaleX, top: rect.top - view.scrollDOM.scrollTop * view.scaleY };
+};
+
+/**
+ * The same shapes the earlier mark/line decorations had: on the first and last line only the selected text,
+ * every line in between across its full width.
+ */
+function selectionRects(view: EditorView, from: number, to: number): RectangleMarker[] {
+  const doc = view.state.doc;
+  const text = (a: number, b: number): readonly RectangleMarker[] => (b > a ? RectangleMarker.forRange(view, "cm-yRemoteSelection", EditorSelection.range(a, b)) : []);
+  const startLine = doc.lineAt(from);
+  const endLine = doc.lineAt(to);
+  if (startLine.number === endLine.number) return [...text(from, to)];
+
+  const rects = [...text(from, startLine.to), ...text(endLine.from, to)];
+  const base = layerBase(view);
+  for (const { from: visibleFrom, to: visibleTo } of view.visibleRanges) {
+    const first = Math.max(startLine.number + 1, doc.lineAt(visibleFrom).number);
+    const last = Math.min(endLine.number - 1, doc.lineAt(visibleTo).number);
+    for (let n = first; n <= last; n++) {
+      const { node } = view.domAtPos(doc.line(n).from);
+      const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+      const line = element?.closest(".cm-line");
+      if (line == null || !view.contentDOM.contains(line)) continue;
+      const r = line.getBoundingClientRect();
+      rects.push(new RectangleMarker("cm-yRemoteSelection", (r.left - base.left) / view.scaleX, (r.top - base.top) / view.scaleY, r.width / view.scaleX, r.height / view.scaleY));
+    }
+  }
+  return rects;
+}
+
+/**
+ * Tinted ranges. They lie above the text so that lines with a background of their own (code blocks, callouts)
+ * can't hide them, and blend in (multiply on light, screen on dark themes, see styles.css) so the text reads
+ * as if the tint were behind it - the way it looked when it was a background of the text itself.
+ */
 const selectionLayer = layer({
   above: true,
   class: "cm-yRemoteSelectionLayer",
@@ -228,8 +266,9 @@ const selectionLayer = layer({
     const markers: LayerMarker[] = [];
     for (const peer of peersOf(view)) {
       if (peer.anchor === peer.head) continue;
-      const range = EditorSelection.range(peer.anchor, peer.head);
-      for (const rect of RectangleMarker.forRange(view, "cm-yRemoteSelection", range)) markers.push(new TintMarker(rect, peer.colorLight));
+      const from = Math.min(peer.anchor, peer.head);
+      const to = Math.max(peer.anchor, peer.head);
+      for (const rect of selectionRects(view, from, to)) markers.push(new TintMarker(rect, peer.colorLight));
     }
     return markers;
   },
