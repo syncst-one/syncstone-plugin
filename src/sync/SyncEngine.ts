@@ -398,6 +398,9 @@ export class SyncEngine {
   }
 
   private logError(err: unknown, path?: string): void {
+    // A sync that was stopped (signed out, vault unlinked, settings changed, plugin reloaded) closes the local index; work
+    // that was still running then fails on it. That is not an error of the file: it is picked up again by the next sync.
+    if (this.disposed) return;
     this.deps.log?.add({ kind: "error", path, args: errorArgs(err) });
   }
 
@@ -562,6 +565,7 @@ export class SyncEngine {
       this.debounceTimers.delete(key);
       action()
         .catch((err) => {
+          if (this.disposed) return; // stopped meanwhile: see logError
           if ((err as { status?: unknown } | null)?.status === 402) this.deps.onWriteRefused?.("read-only");
           console.error(`Syncstone: lokale Änderung an "${key}" konnte nicht synchronisiert werden`, err);
           this.logError(err, key.replace(/^folder:/, ""));
