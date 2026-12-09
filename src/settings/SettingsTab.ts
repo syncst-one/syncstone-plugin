@@ -353,7 +353,7 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
             input?.setValue(remoteName);
           }
         })
-        .catch((err) => console.error("Syncstone: Gerätename konnte nicht geladen werden", err));
+        .catch((err) => console.error("Syncstone: could not load the device name", err));
     }
   }
 
@@ -443,7 +443,7 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
       // Any poll error - including the 404 the server returns once a
       // pairing has already resolved and is polled again - is terminal:
       // stop polling and let the user retry, per AuthClient.pollDeviceAuth.
-      console.error("Syncstone: Device-Pairing-Poll fehlgeschlagen", err);
+      console.error("Syncstone: device pairing poll failed", err);
       this.clearPollTimer();
       this.pairingState = "expired";
       this.display();
@@ -500,7 +500,7 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
         await this.plugin.saveSettings();
         this.display();
       })
-      .catch((err) => console.error("Syncstone: Kontoinformationen konnten nicht geladen werden", err));
+      .catch((err) => console.error("Syncstone: could not load the account", err));
 
     this.pairingState = "idle";
     this.pairingCode = null;
@@ -535,7 +535,7 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
       setting?.open();
       setting?.openTabById(this.plugin.manifest.id);
     } catch (err) {
-      console.error("Syncstone: Einstellungen konnten nicht geöffnet werden", err);
+      console.error("Syncstone: could not open the settings", err);
     }
   }
 
@@ -544,7 +544,7 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
     try {
       if (token) await this.plugin.authClient.logout(token);
     } catch (err) {
-      console.error("Syncstone: Logout fehlgeschlagen", err);
+      console.error("Syncstone: sign-out failed", err);
     }
     this.plugin.settings.sessionToken = null;
     this.plugin.settings.sessionExpiresAt = null;
@@ -944,7 +944,7 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
           this.plugin.lastConfigToggle = value ? "enabled" : null;
           if (value) this.openSections.add("config-categories"); // show the choices right away
           await this.plugin.saveSettings();
-          if (value) void this.plugin.configSyncEngine?.run().catch((err) => console.error("Syncstone: Einstellungs-Sync fehlgeschlagen", err));
+          if (value) void this.plugin.configSyncEngine?.run().catch((err) => console.error("Syncstone: settings sync failed", err));
           this.display();
         }),
       );
@@ -976,7 +976,7 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
     const countActive = () => categories.filter((category) => config[category.key]).length;
     const dropdown = this.section(containerEl, "config-categories", t("p.whatToSync"), {
       nested: true,
-      summary: `${countActive()} von ${categories.length} aktiv`,
+      summary: t("p.activeOf", { count: countActive(), total: categories.length }),
     });
 
     for (const category of categories) {
@@ -989,9 +989,9 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
             if (!value) config.rejoin = [...new Set([...(config.rejoin ?? []), category.key])];
             this.plugin.lastConfigToggle = value ? category.key : null;
             await this.plugin.saveSettings();
-            void this.plugin.configSyncEngine?.run().catch((err) => console.error("Syncstone: Einstellungs-Sync fehlgeschlagen", err));
-            // Keep the "n von 6 aktiv" hint current without collapsing the dropdown.
-            dropdown.parentElement?.querySelector(".syncstone-section-summary")?.setText(`${countActive()} von ${categories.length} aktiv`);
+            void this.plugin.configSyncEngine?.run().catch((err) => console.error("Syncstone: settings sync failed", err));
+            // Keep the "n of 6 on" hint current without collapsing the dropdown.
+            dropdown.parentElement?.querySelector(".syncstone-section-summary")?.setText(t("p.activeOf", { count: countActive(), total: categories.length }));
           }),
         );
     }

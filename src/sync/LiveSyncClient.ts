@@ -89,7 +89,7 @@ export class LiveSyncClient {
     try {
       socket = new WebSocket(this.buildUrl());
     } catch (err) {
-      console.error("Syncstone: Live-Sync-Verbindung konnte nicht aufgebaut werden", err);
+      console.error("Syncstone: could not open the live sync connection", err);
       this.scheduleReconnect();
       return;
     }
@@ -120,7 +120,7 @@ export class LiveSyncClient {
     // failures, so reconnection is scheduled from onclose above - this is
     // just for diagnostics, to avoid double-scheduling a reconnect.
     socket.onerror = () => {
-      console.error("Syncstone: Live-Sync-Verbindung getrennt (Fehler)");
+      console.error("Syncstone: live sync connection lost (error)");
     };
   }
 

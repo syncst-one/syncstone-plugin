@@ -304,12 +304,12 @@ export class ConfigSyncEngine {
         this.fullyListed = false; // the next run looks at everything again, with the answer
         // After the run that asked has fully finished (an immediate answer would otherwise find it still running).
         window.setTimeout(() => {
-          this.run().catch((err) => console.error("Syncstone: Einstellungen konnten nicht abgeglichen werden", err));
+          this.run().catch((err) => console.error("Syncstone: could not sync the settings", err));
         }, 0);
       })
       .catch((err) => {
         this.askingFirstContact = false;
-        console.error("Syncstone: Einstellungen konnten nicht abgeglichen werden", err);
+        console.error("Syncstone: could not sync the settings", err);
       });
   }
 
@@ -524,7 +524,7 @@ export class ConfigSyncEngine {
     const allowed = missingUnits.size <= 3 || missingUnits.size <= trackedUnits.size / 2;
 
     if (!allowed) {
-      console.warn(`Syncstone: ${missingUnits.size} von ${trackedUnits.size} Plugins/Themes fehlen hier auf einmal - sie werden wiederhergestellt statt überall gelöscht.`);
+      console.warn(`Syncstone: ${missingUnits.size} of ${trackedUnits.size} plugins/themes are missing here at once - restored instead of deleted everywhere.`);
       for (const { path, item } of deletedHere) {
         if (item && (await this.downloadPath(path, item))) settings.known[this.knownKey(path)] = toBase64(item.contentHashBlinded);
       }

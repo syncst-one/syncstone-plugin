@@ -100,7 +100,7 @@ export class LocalIndex {
   async getByPath(localPath: string): Promise<LocalIndexRecord | undefined> {
     const records = await this.getAllByPath(localPath);
     if (records.length > 1) {
-      console.warn(`Syncstone: ${records.length} Einträge für "${localPath}" im Index - Zuordnung unklar, wird übersprungen.`);
+      console.warn(`Syncstone: ${records.length} index entries for "${localPath}" - unclear which one, skipped.`);
       return undefined;
     }
     return records[0];
@@ -145,7 +145,7 @@ export class LocalIndex {
   private request<T>(req: IDBRequest): Promise<T> {
     return new Promise((resolve, reject) => {
       req.onsuccess = () => resolve(req.result as T);
-      req.onerror = () => reject(req.error ?? new Error("Syncstone: IndexedDB-Anfrage fehlgeschlagen."));
+      req.onerror = () => reject(req.error ?? new Error(t("p.err.indexRequest")));
     });
   }
 
