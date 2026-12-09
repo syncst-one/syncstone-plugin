@@ -170,7 +170,7 @@ export class SyncstoneStatusBar {
     this.plugin.settings.syncPaused = !this.plugin.settings.syncPaused;
     await this.plugin.saveSettings();
     this.plugin.refreshCollab();
-    new Notice(`Syncstone: ${this.plugin.settings.syncPaused ? "pausiert" : "fortgesetzt"}.`);
+    new Notice(t(this.plugin.settings.syncPaused ? "p.notice.paused" : "p.notice.resumed"));
     this.refresh();
   }
 

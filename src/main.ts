@@ -203,7 +203,7 @@ export default class SyncstonePlugin extends Plugin {
         isConfigPath: (path) => this.isConfigPath(path),
       });
     } catch (err) {
-      console.warn("Syncstone: Vorschau für den ersten Sync nicht möglich", err);
+      console.warn("Syncstone: could not prepare the first sync preview", err);
     } finally {
       checking.hide();
     }
@@ -272,7 +272,7 @@ export default class SyncstonePlugin extends Plugin {
       else if (wasBlocked) {
         // Room again (files deleted, plan bought): forget the notice and upload what was skipped meanwhile.
         this.blockedNoticeShown = null;
-        void this.syncEngine?.runFullSync().catch((err) => console.error("Syncstone: Sync nach Freigabe fehlgeschlagen", err));
+        void this.syncEngine?.runFullSync().catch((err) => console.error("Syncstone: sync after space was freed failed", err));
       }
     } catch (err) {
       // The session was ended while this device was offline (signed out in the browser, revoked): sign out here too.
@@ -586,7 +586,7 @@ export default class SyncstonePlugin extends Plugin {
       } catch (err) {
         // Stopped meanwhile (unlinked, signed out, locked): the failure is a consequence of that, not news.
         if (this.syncEngine === syncEngine) {
-          console.error("Syncstone: initialer Full-Sync fehlgeschlagen", err);
+          console.error("Syncstone: first full sync failed", err);
           new Notice(t("p.syncFailed", { error: (err as Error).message }));
         }
       }
@@ -594,7 +594,7 @@ export default class SyncstonePlugin extends Plugin {
       try {
         await configSyncEngine.run();
       } catch (err) {
-        console.error("Syncstone: initialer Einstellungs-Sync fehlgeschlagen", err);
+        console.error("Syncstone: first settings sync failed", err);
       }
       this.statusBar?.refresh();
     })();
@@ -644,7 +644,7 @@ export default class SyncstonePlugin extends Plugin {
             const bytes = await this.cryptoService.decryptContent(ciphertext, iv);
             return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
           } catch (err) {
-            console.warn("Syncstone: wiederhergestellte Version konnte nicht geladen werden", err);
+            console.warn("Syncstone: could not load the restored version", err);
             return null;
           }
         },
@@ -751,7 +751,7 @@ export default class SyncstonePlugin extends Plugin {
         try {
           await view.save();
         } catch (err) {
-          console.warn("Syncstone: Notiz konnte vor dem Wiederherstellen nicht gespeichert werden", err);
+          console.warn("Syncstone: could not save the note before the restore", err);
         }
       }
     }
@@ -762,10 +762,10 @@ export default class SyncstonePlugin extends Plugin {
   pollNow(): void {
     if (this.settings.syncPaused) return;
     void this.syncEngine?.runIncrementalPoll().catch((err) => {
-      console.error("Syncstone: Remote-Polling fehlgeschlagen", err);
+      console.error("Syncstone: polling the server failed", err);
     });
     void this.configSyncEngine?.run().catch((err) => {
-      console.error("Syncstone: Einstellungs-Sync fehlgeschlagen", err);
+      console.error("Syncstone: settings sync failed", err);
     });
   }
 
@@ -809,7 +809,7 @@ export default class SyncstonePlugin extends Plugin {
       const failed = engine.failedCount;
       new Notice(failed > 0 ? t("p.syncPartial", { count: failed }) : t("p.syncDone"));
     } catch (err) {
-      console.error("Syncstone: Synchronisierung fehlgeschlagen", err);
+      console.error("Syncstone: sync failed", err);
       new Notice(t("p.syncFailed", { error: (err as Error).message }));
     }
     this.statusBar?.refresh();
@@ -822,7 +822,7 @@ export default class SyncstonePlugin extends Plugin {
       await this.cryptoService.unlockWithCachedRootBits(this.settings.cachedKeyMaterial.rootBitsBase64);
       return true;
     } catch (err) {
-      console.error("Syncstone: gecachter Schlüssel konnte nicht verwendet werden", err);
+      console.error("Syncstone: could not use the remembered key", err);
       return false;
     }
   }

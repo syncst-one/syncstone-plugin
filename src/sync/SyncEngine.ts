@@ -433,7 +433,7 @@ export class SyncEngine {
       return true;
     } catch (err) {
       if (this.disposed || isFatal(err)) throw err;
-      console.error(`Syncstone: "${path ?? key}" konnte nicht synchronisiert werden`, err);
+      console.error(`Syncstone: could not sync "${path ?? key}"`, err);
       const count = (previous?.count ?? 0) + 1;
       this.failed.set(key, { until: count >= MAX_FILE_ATTEMPTS ? Number.POSITIVE_INFINITY : Date.now() + FAILURE_BACKOFF_MS, count });
       if (count < MAX_FILE_ATTEMPTS) this.runFailures++;
@@ -567,7 +567,7 @@ export class SyncEngine {
         .catch((err) => {
           if (this.disposed) return; // stopped meanwhile: see logError
           if ((err as { status?: unknown } | null)?.status === 402) this.deps.onWriteRefused?.("read-only");
-          console.error(`Syncstone: lokale Änderung an "${key}" konnte nicht synchronisiert werden`, err);
+          console.error(`Syncstone: could not sync the local change to "${key}"`, err);
           this.logError(err, key.replace(/^folder:/, ""));
           if (!key.startsWith("folder:")) this.deps.transfers?.fail(key, t("p.fail.error", { error: errorArgs(err)[0] ?? "" }));
         })
@@ -849,7 +849,7 @@ export class SyncEngine {
       try {
         path = await this.deps.crypto.decryptPath(item.pathCiphertext, item.pathNonce);
       } catch (err) {
-        console.error(`Syncstone: Pfad für Datei ${item.id} konnte nicht entschlüsselt werden - übersprungen.`, err);
+        console.error(`Syncstone: could not decrypt the path of file ${item.id} - skipped.`, err);
         continue;
       }
       if (this.deps.isConfigPath(path) || handledPaths.has(path)) continue;
@@ -1085,7 +1085,7 @@ export class SyncEngine {
     try {
       path = await this.deps.crypto.decryptPath(remoteItem.pathCiphertext, remoteItem.pathNonce);
     } catch (err) {
-      console.error(`Syncstone: Pfad für Datei ${remoteItem.id} konnte nicht entschlüsselt werden - übersprungen.`, err);
+      console.error(`Syncstone: could not decrypt the path of file ${remoteItem.id} - skipped.`, err);
       return;
     }
 
@@ -1249,7 +1249,7 @@ export class SyncEngine {
     try {
       path = await this.deps.crypto.decryptPath(item.pathCiphertext, item.pathNonce);
     } catch (err) {
-      console.error(`Syncstone: Pfad für Datei ${item.id} konnte nicht entschlüsselt werden - übersprungen.`, err);
+      console.error(`Syncstone: could not decrypt the path of file ${item.id} - skipped.`, err);
       return;
     }
     if (this.deps.isConfigPath(path)) return;
@@ -1331,12 +1331,12 @@ export class SyncEngine {
       // Only the upper/lower case differs: the server's spelling stays (all other devices use it); this device keeps
       // its spelling for now and takes the server's with the next sync, instead of the two renaming each other back.
       if (from.toLowerCase() === serverPath.toLowerCase()) return from;
-      console.warn(`Syncstone: "${serverPath}" ist hier schon belegt - "${from}" behält seinen Namen.`);
+      console.warn(`Syncstone: "${serverPath}" is taken here - "${from}" keeps its name.`);
       await this.renameRemote(item.id, from);
       return from;
     }
     const alternative = await this.freeSiblingPath(serverPath);
-    console.warn(`Syncstone: "${serverPath}" ist hier schon belegt - die Datei kommt nach "${alternative}".`);
+    console.warn(`Syncstone: "${serverPath}" is taken here - the file goes to "${alternative}".`);
     await this.renameRemote(item.id, alternative);
     return alternative;
   }
@@ -1419,7 +1419,7 @@ export class SyncEngine {
       await this.deps.remote.renameFile(this.deps.vaultId, fileId, encryptedPath.ciphertext, encryptedPath.iv);
     } catch (err) {
       // Not fatal: this device keeps its name for now, and the next full sync reports it again.
-      console.warn(`Syncstone: neuer Name "${path}" konnte nicht an den Server gemeldet werden`, err);
+      console.warn(`Syncstone: could not send the new name "${path}" to the server`, err);
     }
   }
 
@@ -1510,7 +1510,7 @@ export class SyncEngine {
         }
       }
       const keep = keepers.length === 1 ? keepers[0].fileId : null;
-      console.warn(`Syncstone: ${group.length} Index-Einträge für "${path}" - werden neu zugeordnet.`);
+      console.warn(`Syncstone: ${group.length} index entries for "${path}" - matched again.`);
       for (const record of group) {
         if (record.fileId === keep) continue;
         dropped.add(record.fileId);
@@ -1686,7 +1686,7 @@ export class SyncEngine {
       if (text === null) await this.deps.localIndex.deleteBase(fileId);
       else await this.deps.localIndex.putBase({ fileId, hash: hashBase64, text });
     } catch (err) {
-      console.warn("Syncstone: Merge-Basis konnte nicht gespeichert werden", err);
+      console.warn("Syncstone: could not store the merge base", err);
     }
   }
 
@@ -1715,7 +1715,7 @@ export class SyncEngine {
     try {
       remoteBytes = await this.fetchRemotePlaintext(item);
     } catch (err) {
-      console.warn("Syncstone: Server-Version für den Merge nicht ladbar", err);
+      console.warn("Syncstone: could not load the server version for the merge", err);
       return "none";
     }
     const localText = decodeText(localBytes);
@@ -1762,7 +1762,7 @@ export class SyncEngine {
       new Notice(t("merge.conflictCopy", { path, copy: candidate }), 12_000);
       this.deps.log?.add({ kind: "conflict", path, args: [candidate] });
     } catch (err) {
-      console.error("Syncstone: Konfliktkopie konnte nicht erstellt werden", err);
+      console.error("Syncstone: could not create the conflict copy", err);
     }
   }
 

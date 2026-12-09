@@ -224,7 +224,7 @@ export class FileSystemAdapter {
       await this.app.vault.rename(file, normalizedNew);
     } catch (err) {
       if (!isAlreadyExistsError(err)) throw err;
-      console.warn(`Syncstone: Umbenennen von "${normalizedOld}" nach "${normalizedNew}" übersprungen - Ziel existiert bereits.`);
+      console.warn(`Syncstone: renaming "${normalizedOld}" to "${normalizedNew}" skipped - the target exists already.`);
       return false;
     }
     await this.pruneEmptyParentFolders(normalizedOld);
@@ -265,13 +265,13 @@ export class FileSystemAdapter {
             // `vault.delete` refuse. The folder is verified empty on disk above, so remove it there directly - otherwise
             // it stays behind, and the next full sync would even give it a marker and bring it back everywhere.
             if (await adapter.exists(folderPath)) {
-              console.warn(`Syncstone: Ordner "${folderPath}" über den Vault nicht löschbar, entferne ihn direkt`, err);
+              console.warn(`Syncstone: could not delete folder "${folderPath}" through the vault, removing it directly`, err);
               await adapter.rmdir(folderPath, false);
             }
           }
         }
       } catch (err) {
-        console.warn(`Syncstone: leerer Ordner "${folderPath}" konnte nicht entfernt werden`, err);
+        console.warn(`Syncstone: could not remove empty folder "${folderPath}"`, err);
         return;
       }
       folderPath = parentFolderOf(folderPath);
