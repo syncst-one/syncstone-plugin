@@ -576,7 +576,7 @@ export default class SyncstonePlugin extends Plugin {
     const firstSync = linkedVault.lastSyncedGlobalVersion === 0;
     void (async () => {
       try {
-        await syncEngine.runFullSync();
+        await syncEngine.runStartupSync();
         // The very first sync of this vault on this device can take minutes, and on a phone nothing else shows its end.
         if (firstSync && this.syncEngine === syncEngine) {
           const failed = syncEngine.failedCount;
