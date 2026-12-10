@@ -1,4 +1,4 @@
-import { MarkdownView, normalizePath, Notice, Plugin, TFile } from "obsidian";
+import { MarkdownView, normalizePath, Notice, Plugin, TFile, TFolder, type Menu } from "obsidian";
 import { applyHistoryTexts, t } from "./i18n";
 import { REMOTE_POLL_INTERVAL_MS, toBase64, unpackBlob, type HealthResponse, type MeResponse } from "@websync/shared";
 import { DEFAULT_SETTINGS, localIndexNameFor, type SyncstoneSettings } from "./types.js";
@@ -25,6 +25,10 @@ import { ExplorerProgressRings, createTransferTracker } from "./ui/TransferProgr
 import { HISTORY_VIEW_TYPE, HistoryView } from "./ui/HistoryView.js";
 import { PublishService } from "./publish/PublishService.js";
 import { PublishModal } from "./ui/PublishModal.js";
+import { SiteService } from "./publish/SiteService.js";
+import { SitesModal, describeError } from "./ui/SitesModal.js";
+import { SitePublishModal } from "./ui/SitePublishModal.js";
+import { SITE_MAX_PER_VAULT, setSiteSelection } from "@websync/shared";
 import { SyncLogModal } from "./ui/SyncLogModal.js";
 import { BackupNoticeModal } from "./ui/BackupNoticeModal.js";
 import { MissingFilesModal } from "./ui/MissingFilesModal.js";
@@ -44,6 +48,8 @@ export default class SyncstonePlugin extends Plugin {
   syncEngine: SyncEngine | null = null;
   configSyncEngine: ConfigSyncEngine | null = null;
   localIndex: LocalIndex | null = null;
+  /** Websites of the linked vault (owner only); made on first use while sync runs. */
+  private siteService: SiteService | null = null;
   liveSyncClient: LiveSyncClient | null = null;
   /** Presence + live co-editing on top of the file sync; only exists while sync runs. */
   collabManager: CollabManager | null = null;
@@ -140,6 +146,14 @@ export default class SyncstonePlugin extends Plugin {
         }
       }),
     );
+    // Websites: entries for notes and folders in the file menu (once the list is loaded), and rules that follow renames.
+    this.registerEvent(this.app.workspace.on("file-menu", (menu, file) => this.addSiteMenuItems(menu, file)));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => void this.siteService?.followRename(oldPath, file.path)));
+    this.addCommand({
+      id: "manage-websites",
+      name: t("p.site.cmd"),
+      callback: () => void this.openSites(),
+    });
     this.addCommand({
       id: "share-link",
       name: t("p.pub.cmd"),
@@ -719,6 +733,104 @@ export default class SyncstonePlugin extends Plugin {
     new PublishModal(this.app, service, file, record.fileId).open();
   }
 
+  /**
+   * The websites of the linked vault, or null (with a notice when `explain`) while there is none: no vault, locked,
+   * a shared vault (only the owner publishes) or the web address not known yet.
+   */
+  async sites(explain = true): Promise<SiteService | null> {
+    const linked = this.settings.linkedVault;
+    const say = (key: Parameters<typeof t>[0]) => {
+      if (explain) new Notice(t(key));
+      return null;
+    };
+    if (!linked || !this.syncEngine || !this.localIndex || !this.cryptoService.isUnlocked()) return say("p.pub.needVault");
+    if (linked.memberKey) return say("p.site.onlyOwner");
+    if (!this.account?.webUrl) await this.refreshAccount(true);
+    if (!this.account?.webUrl) return say("p.pub.noWeb");
+    if (!this.siteService || this.siteService.vaultId !== linked.vaultId) {
+      this.siteService = new SiteService({
+        app: this.app,
+        remote: this.remoteApi,
+        crypto: this.cryptoService,
+        localIndex: this.localIndex,
+        vaultId: linked.vaultId,
+        webBase: () => this.account?.webUrl ?? null,
+      });
+    }
+    return this.siteService;
+  }
+
+  /** The websites dialog (on one site when given). */
+  async openSites(siteId?: string): Promise<void> {
+    const service = await this.sites();
+    if (service) new SitesModal(this.app, service, siteId).open();
+  }
+
+  private addSiteMenuItems(menu: Menu, file: TFile | TFolder | unknown): void {
+    const linked = this.settings.linkedVault;
+    if (!linked || linked.memberKey || !(file instanceof TFile || file instanceof TFolder)) return;
+    const service = this.siteService;
+    if (!service?.ready) {
+      // Loaded in the background; the entries show from the next time the menu opens.
+      void this.sites(false).then((s) => s?.load().catch(() => undefined));
+      return;
+    }
+    const folder = file instanceof TFolder;
+    if (!folder && file.extension.toLowerCase() !== "md") return;
+    const path = folder && file.isRoot() ? "" : file.path;
+    const containing = new Set(service.sitesContaining(path, folder));
+    const item = (title: string, icon: string, run: () => void | Promise<void>) =>
+      menu.addItem((i) =>
+        i
+          .setTitle(title)
+          .setIcon(icon)
+          .setSection("syncstone-site")
+          .onClick(() => void run()),
+      );
+    for (const [siteId, entry] of service.sites) {
+      const site = entry.config.title;
+      if (containing.has(siteId)) {
+        if (!folder && entry.item.publishedAt) {
+          item(t("p.site.menu.copyPage", { site }), "link", async () => {
+            const fileId = await service.fileIdOf(file.path);
+            if (!fileId) return void new Notice(t("p.pub.notSynced"));
+            await navigator.clipboard.writeText(await service.link(siteId, fileId)).then(
+              () => new Notice(t("p.pub.copied")),
+              () => new Notice(t("p.pub.copyFailed")),
+            );
+          });
+        }
+        if (folder) item(t("p.site.menu.publish", { site }), "globe", () => new SitePublishModal(this.app, service, siteId).open());
+      }
+      // A folder that is only partly on the site can still be added as a whole.
+      const fully = folder ? false : containing.has(siteId);
+      if (!fully) item(t("p.site.menu.addTo", { site }), "plus", () => this.setInSite(service, siteId, path, true));
+      if (containing.has(siteId)) item(t("p.site.menu.removeFrom", { site }), "minus", () => this.setInSite(service, siteId, path, false));
+    }
+    if (folder && service.sites.size < SITE_MAX_PER_VAULT) {
+      item(t("p.site.menu.newFromFolder"), "globe", async () => {
+        try {
+          const title = path ? file.name : this.app.vault.getName();
+          const siteId = await service.create(title, [path]);
+          new SitesModal(this.app, service, siteId).open();
+        } catch (err) {
+          new Notice(describeError(err));
+        }
+      });
+    }
+  }
+
+  private async setInSite(service: SiteService, siteId: string, path: string, include: boolean): Promise<void> {
+    const entry = service.sites.get(siteId);
+    if (!entry) return;
+    try {
+      await service.saveConfig(siteId, { ...entry.config, ...setSiteSelection(entry.config, path, include) });
+      new Notice(t(include ? "p.site.added" : "p.site.removed", { site: entry.config.title }));
+    } catch (err) {
+      new Notice(describeError(err));
+    }
+  }
+
   /** Reveals the history view wherever the user docked it and shows `file` (or the vault's change log). */
   async openHistory(file: TFile | null, vault = false): Promise<void> {
     await this.ensureHistoryLeaf();
@@ -785,6 +897,7 @@ export default class SyncstonePlugin extends Plugin {
     this.configSyncEngine = null;
     this.localIndex?.close();
     this.localIndex = null;
+    this.siteService = null;
     this.statusBar?.refresh();
   }
 

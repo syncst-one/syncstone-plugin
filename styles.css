@@ -779,3 +779,170 @@ button.syncstone-quiet-button:not(.mod-cta) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Websites: list, editor with the folder tree, review dialog */
+.syncstone-sites .modal-content,
+.syncstone-site-publish .modal-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.syncstone-site-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+.syncstone-site-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: var(--font-semibold);
+}
+.syncstone-site-card-head a {
+  color: var(--text-normal);
+}
+.syncstone-site-card-actions,
+.syncstone-site-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.syncstone-site-empty,
+.syncstone-site-count,
+.syncstone-site-n {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.syncstone-site-back {
+  align-self: flex-start;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.syncstone-publish-chip.is-pending {
+  color: var(--text-accent);
+}
+.syncstone-site-warning {
+  padding: 8px 12px;
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-hover);
+  font-size: var(--font-ui-small);
+}
+.syncstone-site-warning ul {
+  margin: 4px 0 8px;
+}
+.syncstone-site-tree {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  padding: 4px 0;
+}
+.syncstone-site-row {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding-inline-end: 8px;
+}
+.syncstone-site-row:hover {
+  background: var(--background-modifier-hover);
+}
+.syncstone-site-row.is-root {
+  padding-inline-start: 26px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.syncstone-site-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  font-size: var(--font-ui-small);
+}
+.syncstone-site-chevron {
+  display: inline-flex;
+  width: 22px;
+  justify-content: center;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.syncstone-site-chevron svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.12s ease;
+}
+.syncstone-site-chevron.is-collapsed svg {
+  transform: rotate(-90deg);
+}
+.syncstone-site-icon {
+  display: inline-flex;
+  color: var(--text-faint);
+}
+.syncstone-site-icon svg {
+  width: 15px;
+  height: 15px;
+}
+.syncstone-site-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.syncstone-site-home {
+  max-width: 260px;
+}
+.syncstone-site-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.syncstone-site-progress progress {
+  width: 100%;
+}
+.syncstone-site-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: var(--font-ui-small);
+}
+.syncstone-site-changes {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-small);
+}
+.syncstone-site-changes li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 10px;
+}
+.syncstone-site-changes li.is-added .syncstone-site-icon {
+  color: var(--color-green);
+}
+.syncstone-site-changes li.is-removed .syncstone-site-icon {
+  color: var(--text-error);
+}
+.syncstone-site-details {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.syncstone-site-done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.syncstone-site-done svg {
+  color: var(--color-green);
+}

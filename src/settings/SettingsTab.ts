@@ -89,6 +89,7 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
     this.renderPlanSection(containerEl);
     this.renderSyncStatusSection(containerEl);
     this.renderConfigSyncSection(containerEl);
+    this.renderSitesSection(containerEl);
     this.renderAdvancedSection(containerEl);
   }
 
@@ -1004,6 +1005,17 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
    * Out of the way on purpose: almost everybody uses the hosted service, which needs no address. Whoever runs their own
    * server switches it on here and enters the address of its API server.
    */
+  /** Websites of the linked vault (owner only): a short explanation and the button to the websites dialog. */
+  private renderSitesSection(parent: HTMLElement): void {
+    const linked = this.plugin.settings.linkedVault;
+    if (!linked || linked.memberKey) return;
+    const containerEl = this.section(parent, "sites", t("p.site.title"));
+    new Setting(containerEl)
+      .setName(t("p.site.cmd"))
+      .setDesc(t("p.site.intro"))
+      .addButton((btn) => btn.setButtonText(t("p.site.open")).onClick(() => void this.plugin.openSites()));
+  }
+
   private renderAdvancedSection(parent: HTMLElement): void {
     const settings = this.plugin.settings;
     const containerEl = this.section(parent, "advanced", t("p.advanced"), {

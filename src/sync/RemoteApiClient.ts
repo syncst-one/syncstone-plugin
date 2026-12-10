@@ -16,7 +16,15 @@ import type {
   VaultDetail,
   VaultListItem,
 } from "@websync/shared";
-import { fromBase64, toBase64, UPLOAD_CHUNK_SIZE_BYTES, type PublishedNote, type PublishOptions } from "@websync/shared";
+import {
+  fromBase64,
+  toBase64,
+  UPLOAD_CHUNK_SIZE_BYTES,
+  type PublishedNote,
+  type PublishOptions,
+  type SiteItem,
+  type SiteMissingBlobsResponse,
+} from "@websync/shared";
 import type { BillingInfo } from "./billing.js";
 import { apiRequest, apiRequestBinary, TransferCancelled } from "./httpClient.js";
 
@@ -168,6 +176,45 @@ export class RemoteApiClient {
 
   async removePublication(vaultId: string, fileId: string): Promise<void> {
     await apiRequest<unknown>(this.serverUrl, { method: "DELETE", path: `/vaults/${vaultId}/publish/${fileId}`, token: this.token });
+  }
+
+  // --- Websites (owner only; pages and settings arrive here already encrypted) ---
+
+  async listSites(vaultId: string): Promise<SiteItem[]> {
+    return apiRequest<SiteItem[]>(this.serverUrl, { path: `/vaults/${vaultId}/sites`, token: this.token });
+  }
+
+  /** `config`: base64 of the sealed settings. */
+  async createSite(vaultId: string, config: string): Promise<SiteItem> {
+    return apiRequest<SiteItem>(this.serverUrl, { method: "POST", path: `/vaults/${vaultId}/sites`, token: this.token, json: { config } });
+  }
+
+  /** New settings and/or link options (expiry, password), without publishing. */
+  async updateSite(vaultId: string, siteId: string, body: PublishOptions & { config?: string }): Promise<SiteItem> {
+    return apiRequest<SiteItem>(this.serverUrl, { method: "PATCH", path: `/vaults/${vaultId}/sites/${siteId}`, token: this.token, json: body });
+  }
+
+  async deleteSite(vaultId: string, siteId: string): Promise<void> {
+    await apiRequest<unknown>(this.serverUrl, { method: "DELETE", path: `/vaults/${vaultId}/sites/${siteId}`, token: this.token });
+  }
+
+  /** The sealed manifest of the version online. */
+  async getSiteManifest(vaultId: string, siteId: string): Promise<Uint8Array> {
+    return apiRequestBinary(this.serverUrl, { path: `/vaults/${vaultId}/sites/${siteId}/manifest`, token: this.token });
+  }
+
+  async missingSiteBlobs(vaultId: string, siteId: string, ids: string[]): Promise<string[]> {
+    const res = await apiRequest<SiteMissingBlobsResponse>(this.serverUrl, { method: "POST", path: `/vaults/${vaultId}/sites/${siteId}/blobs/missing`, token: this.token, json: { ids } });
+    return res.missing;
+  }
+
+  async uploadSiteBlob(vaultId: string, siteId: string, blobId: string, sealed: Uint8Array): Promise<void> {
+    await apiRequest<unknown>(this.serverUrl, { method: "PUT", path: `/vaults/${vaultId}/sites/${siteId}/blobs/${blobId}`, token: this.token, raw: sealed });
+  }
+
+  /** Puts a new version online: the sealed manifest (base64), every blob it uses, and the settings to store with it. */
+  async commitSite(vaultId: string, siteId: string, manifest: string, blobs: string[], config: string): Promise<SiteItem> {
+    return apiRequest<SiteItem>(this.serverUrl, { method: "PUT", path: `/vaults/${vaultId}/sites/${siteId}/manifest`, token: this.token, json: { manifest, blobs, config } });
   }
 
   async listVaults(): Promise<VaultListItem[]> {

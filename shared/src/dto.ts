@@ -551,6 +551,65 @@ export type PublishOptions = z.infer<typeof PublishOptionsSchema>;
 export const PublishNoteRequestSchema = PublishOptionsSchema.extend({ blob: z.string().min(1) });
 export type PublishNoteRequest = z.infer<typeof PublishNoteRequestSchema>;
 
+// --- Websites (a selection of notes published as a site, see site.ts) ---
+
+export const SITE_MAX_PER_VAULT = 5;
+export const SITE_MAX_PAGES = 2000;
+/** Everything a site stores (manifest, pages, images, search) together. Counts towards the owner's storage. */
+export const SITE_MAX_BYTES = 200 * 1024 * 1024;
+/** One encrypted blob (a page, an image, a search chunk); a larger image stays out of the site. */
+export const SITE_MAX_BLOB_BYTES = 25 * 1024 * 1024;
+export const SITE_MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
+/** The owner's encrypted settings (selection rules and the state of the last publish). */
+export const SITE_MAX_CONFIG_BYTES = 2 * 1024 * 1024;
+/** Blob ids one request may ask about or one manifest may name. */
+export const SITE_MAX_BLOB_IDS = 2 * SITE_MAX_PAGES + 64;
+
+export const SiteItemSchema = z.object({
+  id: z.string(),
+  /** base64 of the settings encrypted with the vault key (`sealSiteConfig`). */
+  config: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  /** Last time pages went online; null while the site was never published. */
+  publishedAt: z.string().nullable(),
+  expiresAt: z.string().nullable(),
+  hasPassword: z.boolean(),
+  views: z.number().int(),
+  /** Bytes the site stores on the server (counted towards the owner's storage). */
+  bytes: z.number().int(),
+});
+export type SiteItem = z.infer<typeof SiteItemSchema>;
+
+export const CreateSiteRequestSchema = z.object({ config: z.string().min(1) });
+export type CreateSiteRequest = z.infer<typeof CreateSiteRequestSchema>;
+
+/** `PATCH /vaults/:id/sites/:siteId`: new settings and/or link options, without publishing. */
+export const UpdateSiteRequestSchema = PublishOptionsSchema.extend({ config: z.string().min(1).optional() });
+export type UpdateSiteRequest = z.infer<typeof UpdateSiteRequestSchema>;
+
+const siteBlobId = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
+
+/** `POST /vaults/:id/sites/:siteId/blobs/missing`: which of these blobs the server does not have yet. */
+export const SiteMissingBlobsRequestSchema = z.object({ ids: z.array(siteBlobId).max(SITE_MAX_BLOB_IDS) });
+export const SiteMissingBlobsResponseSchema = z.object({ missing: z.array(z.string()) });
+export type SiteMissingBlobsResponse = z.infer<typeof SiteMissingBlobsResponseSchema>;
+
+/**
+ * `PUT /vaults/:id/sites/:siteId/manifest`: puts a new version online. `blobs` lists every blob the manifest uses (all
+ * must be uploaded already); the server removes the ones no longer listed. `config` is stored in the same step.
+ */
+export const CommitSiteRequestSchema = z.object({
+  manifest: z.string().min(1),
+  blobs: z.array(siteBlobId).max(SITE_MAX_BLOB_IDS),
+  config: z.string().min(1),
+});
+export type CommitSiteRequest = z.infer<typeof CommitSiteRequestSchema>;
+
+/** `POST /public/sites/:siteId/unlock`: the password opens a token for the site's blobs (header `x-site-token`). */
+export const SiteUnlockResponseSchema = z.object({ token: z.string(), expiresAt: z.string() });
+export type SiteUnlockResponse = z.infer<typeof SiteUnlockResponseSchema>;
+
 // --- Passkeys (WebAuthn) as a second factor ---
 
 export const PasskeyItemSchema = z.object({

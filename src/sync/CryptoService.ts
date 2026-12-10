@@ -5,6 +5,12 @@ import {
   decryptText,
   deriveVaultKeys,
   derivePublishKey,
+  deriveSiteKey,
+  importSiteKeys,
+  openSiteConfig,
+  sealSiteConfig,
+  type SiteConfig,
+  type SiteKeys,
   encryptBytes,
   encryptText,
   fromBase64,
@@ -197,6 +203,20 @@ export class CryptoService {
   /** The key of a note's public link (stays in the link's #fragment; derived from the vault key, so any device rebuilds it). */
   async publishKey(fileId: string): Promise<Uint8Array> {
     return derivePublishKey(this.requireKeys().hmacKey, fileId);
+  }
+
+  /** Keys of a website (its key stays in the link's #fragment; derived from the vault key, so any device rebuilds it). */
+  async siteKeys(siteId: string): Promise<SiteKeys> {
+    return importSiteKeys(await deriveSiteKey(this.requireKeys().hmacKey, siteId));
+  }
+
+  /** A website's settings, sealed with the vault key (the server only stores them). */
+  sealSiteConfig(config: SiteConfig): Promise<string> {
+    return sealSiteConfig(this.requireKeys().aesKey, config);
+  }
+
+  openSiteConfig(base64: string): Promise<SiteConfig> {
+    return openSiteConfig(this.requireKeys().aesKey, base64);
   }
 
   async hashContent(plaintext: Uint8Array): Promise<Uint8Array> {
