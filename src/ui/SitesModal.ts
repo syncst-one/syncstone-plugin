@@ -96,6 +96,10 @@ export class SitesModal extends Modal {
   private password = "";
   private removePassword = false;
   private link: string | null = null;
+  // Whether the open site has notes to put online (filled in after each render) and its main button.
+  private contentPending = false;
+  private primaryButton: HTMLButtonElement | null = null;
+  private closed = false;
 
   constructor(
     app: App,
@@ -107,6 +111,7 @@ export class SitesModal extends Modal {
   }
 
   onOpen(): void {
+    this.closed = false;
     this.modalEl.addClass("syncstone-sites");
     this.stop = this.service.onChange(() => this.render());
     this.render();
@@ -114,6 +119,9 @@ export class SitesModal extends Modal {
   }
 
   onClose(): void {
+    // Closing keeps a typed expiry or password instead of dropping it.
+    this.closed = true;
+    if (this.openId) this.saveAccessInBackground(this.openId);
     this.stop?.();
     this.contentEl.empty();
   }
@@ -130,6 +138,7 @@ export class SitesModal extends Modal {
   }
 
   private show(siteId: string | null): void {
+    if (this.openId && this.openId !== siteId) this.saveAccessInBackground(this.openId);
     this.openId = siteId;
     this.link = null;
     this.password = "";
@@ -315,12 +324,74 @@ export class SitesModal extends Modal {
         .onClick(() => void this.remove(siteId, config.title));
       button.buttonEl.addClass("syncstone-publish-stop");
     });
-    actions.addButton((button) =>
-      button
-        .setButtonText(t(item.publishedAt ? "p.site.reviewUpdate" : "p.site.reviewPublish"))
-        .setCta()
-        .onClick(() => new SitePublishModal(this.app, this.service, siteId).open()),
-    );
+    // One button: saves expiry / password, then (when there are notes to put online) opens the review.
+    actions.addButton((button) => {
+      this.primaryButton = button.buttonEl;
+      button.setCta().onClick(async () => {
+        const { options, invalid } = this.accessOptions(siteId);
+        if (invalid) {
+          new Notice(t("p.pub.pastDate"));
+          return;
+        }
+        const dirty = Object.keys(options).length > 0;
+        if (dirty && !(await this.saveAccess(siteId, options))) return;
+        if (this.contentPending || !dirty) new SitePublishModal(this.app, this.service, siteId).open();
+      });
+    });
+    this.contentPending = !item.publishedAt;
+    this.refreshPrimary(siteId);
+    if (item.publishedAt) {
+      void this.service.pending(siteId).then((p) => {
+        this.contentPending = !!p && p.total > 0;
+        this.refreshPrimary(siteId);
+      });
+    }
+  }
+
+  /** The main button's label: "Save" when only the link settings changed, else the review. */
+  private refreshPrimary(siteId: string): void {
+    const button = this.primaryButton;
+    const entry = this.service.sites.get(siteId);
+    if (!button || !entry) return;
+    const dirty = Object.keys(this.accessOptions(siteId).options).length > 0;
+    button.setText(dirty && !this.contentPending ? t("p.site.saveAccess") : t(entry.item.publishedAt ? "p.site.reviewUpdate" : "p.site.reviewPublish"));
+  }
+
+  /** The link options the typed expiry / password change (empty when nothing), and whether they cannot be saved. */
+  private accessOptions(siteId: string): { options: PublishOptions; invalid: boolean } {
+    const options: PublishOptions = {};
+    const expiresAt = this.service.sites.get(siteId)?.item.expiresAt ?? null;
+    const invalid = this.expiry === "custom" && !(new Date(this.custom).getTime() > Date.now());
+    if (this.expiry === "never" && expiresAt) options.expiresAt = null;
+    else if (this.expiry === "custom" && !invalid) options.expiresAt = new Date(this.custom).toISOString();
+    else if (this.expiry in EXPIRY_MS) options.expiresAt = new Date(Date.now() + EXPIRY_MS[this.expiry]).toISOString();
+    if (this.password) options.password = this.password;
+    else if (this.removePassword) options.password = null;
+    return { options, invalid };
+  }
+
+  private async saveAccess(siteId: string, options: PublishOptions): Promise<boolean> {
+    // Cleared at once, so closing the dialog meanwhile does not save the same thing twice.
+    const typed = { password: this.password, removePassword: this.removePassword };
+    this.password = "";
+    this.removePassword = false;
+    try {
+      await this.service.updateOptions(siteId, options);
+      if (this.expiry !== "never") this.expiry = this.service.sites.get(siteId)?.item.expiresAt ? "keep" : "never";
+      new Notice(t("p.pub.saved"));
+      if (this.openId === siteId && this.closed === false) this.render();
+      return true;
+    } catch (err) {
+      if (this.openId === siteId) Object.assign(this, typed);
+      new Notice(describeError(err));
+      return false;
+    }
+  }
+
+  private saveAccessInBackground(siteId: string): void {
+    const { options, invalid } = this.accessOptions(siteId);
+    if (invalid || Object.keys(options).length === 0) return;
+    void this.saveAccess(siteId, options);
   }
 
   private renderTree(parent: HTMLElement, siteId: string, config: SiteConfig, notes: string[]): void {
@@ -428,7 +499,10 @@ export class SitesModal extends Modal {
       new Setting(parent).addText((text) => {
         text.inputEl.type = "datetime-local";
         text.inputEl.min = toLocalInput(new Date());
-        text.setValue(this.custom).onChange((value) => (this.custom = value));
+        text.setValue(this.custom).onChange((value) => {
+          this.custom = value;
+          this.refreshPrimary(siteId);
+        });
       });
     }
     new Setting(parent)
@@ -442,7 +516,10 @@ export class SitesModal extends Modal {
           .setPlaceholder(item.hasPassword ? t("p.pub.password.placeholderSet") : t("p.pub.password.placeholder"))
           .setDisabled(this.removePassword)
           .setValue(this.password)
-          .onChange((value) => (this.password = value));
+          .onChange((value) => {
+            this.password = value;
+            this.refreshPrimary(siteId);
+          });
       });
     if (item.hasPassword) {
       new Setting(parent).setName(t("p.pub.password.remove")).addToggle((toggle) =>
@@ -453,33 +530,6 @@ export class SitesModal extends Modal {
         }),
       );
     }
-    new Setting(parent).addButton((button) =>
-      button.setButtonText(t("p.pub.save")).onClick(async () => {
-        const options: PublishOptions = {};
-        if (this.expiry === "never" && item.expiresAt) options.expiresAt = null;
-        else if (this.expiry === "custom") {
-          const at = new Date(this.custom);
-          if (!(at.getTime() > Date.now())) {
-            new Notice(t("p.pub.pastDate"));
-            return;
-          }
-          options.expiresAt = at.toISOString();
-        } else if (this.expiry in EXPIRY_MS) options.expiresAt = new Date(Date.now() + EXPIRY_MS[this.expiry]).toISOString();
-        if (this.password) options.password = this.password;
-        else if (this.removePassword) options.password = null;
-        if (Object.keys(options).length === 0) return;
-        try {
-          await this.service.updateOptions(siteId, options);
-          this.password = "";
-          this.removePassword = false;
-          if (this.expiry !== "never") this.expiry = this.service.sites.get(siteId)?.item.expiresAt ? "keep" : "never";
-          new Notice(t("p.pub.saved"));
-          this.render();
-        } catch (err) {
-          new Notice(describeError(err));
-        }
-      }),
-    );
   }
 
   private async remove(siteId: string, title: string): Promise<void> {
