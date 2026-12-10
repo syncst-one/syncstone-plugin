@@ -231,6 +231,8 @@ export class SyncEngine {
   private readonly sentNotConfirmed = new Map<string, Array<{ hash: string; bytes: Uint8Array }>>();
   /** The running full sync reads every file (see `runFullSync`). */
   private thoroughRun = true;
+  /** A poll was asked for while a sync was running (see `runIncrementalPoll`). */
+  private pollWanted = false;
   /** Files whose write was refused as outdated and are being merged right now (guards against going round in circles). */
   private readonly resolvingStale = new Set<string>();
 
@@ -319,7 +321,25 @@ export class SyncEngine {
       await run;
     } finally {
       if (this.running === run) this.running = null;
+      this.pollIfWanted();
     }
+  }
+
+  /**
+   * The sync when the app opens. A device that synced before first fetches only what changed on the server since then
+   * (like a poll while the app runs, seconds instead of minutes): new and edited notes from the other devices are there
+   * right away. The full sync (every file compared, files changed here while the app was closed) follows straight after.
+   */
+  async runStartupSync(): Promise<void> {
+    if (this.currentGlobalVersion > 0) {
+      try {
+        await this.runIncrementalPoll();
+      } catch {
+        // Offline or the server is busy: the full sync runs into the same and reports it.
+      }
+    }
+    if (this.disposed) return;
+    await this.runFullSyncNow();
   }
 
   /**
@@ -370,7 +390,13 @@ export class SyncEngine {
   }
 
   async runIncrementalPoll(): Promise<void> {
-    if (this.deps.isPaused() || this.syncing) return;
+    if (this.deps.isPaused()) return;
+    if (this.syncing) {
+      // The server said something changed (or the timer fired) while a sync is busy: looked at as soon as it is done,
+      // instead of waiting for the next timer.
+      this.pollWanted = true;
+      return;
+    }
     if (this.fullSyncRetryAt !== null && Date.now() >= this.fullSyncRetryAt) return this.runFullSync();
     this.syncing = true;
     const run = this.pollRun();
@@ -379,7 +405,15 @@ export class SyncEngine {
       await run;
     } finally {
       if (this.running === run) this.running = null;
+      this.pollIfWanted();
     }
+  }
+
+  /** A poll was asked for while a sync was running: it runs now. */
+  private pollIfWanted(): void {
+    if (!this.pollWanted || this.syncing || this.disposed) return;
+    this.pollWanted = false;
+    void this.runIncrementalPoll().catch(() => undefined); // reported in the sync log by the poll itself
   }
 
   private async pollRun(): Promise<void> {
@@ -794,10 +828,17 @@ export class SyncEngine {
       (record) => remoteById.get(record.fileId)?.contentSize ?? localByPath.get(record.localPath)?.stat.size ?? 0,
       (record) => Math.max(Date.parse(remoteById.get(record.fileId)?.updatedAt ?? "") || 0, localByPath.get(record.localPath)?.stat.mtime ?? 0),
     ).sort((a, b) => Number(changedFirst.get(b.fileId)) - Number(changedFirst.get(a.fileId)));
+    // A thorough run reads every file. Files that show no sign of a change on either side (same size and time here, same
+    // version on the server) are almost always the same: they are read at the very end (Phase E), so new files from both
+    // sides do not wait for that. Their paths count as taken meanwhile, exactly like a run that is not thorough skips them.
+    const recheckLater = this.thoroughRun ? orderedRecords.filter((record) => !changedFirst.get(record.fileId)) : [];
+    const recheckIds = new Set(recheckLater.map((record) => record.fileId));
+    for (const record of recheckLater) handledPaths.add(record.localPath);
     // Renames whose new name is still taken by another file of this pass (swapped names) are retried at the end.
     const deferred: LocalIndexRecord[] = [];
     for (const record of orderedRecords) {
       if (this.disposed) return;
+      if (recheckIds.has(record.fileId)) continue;
       await this.attempt(record.fileId, record.localPath, () =>
         this.withFileLock(record.fileId, () => this.reconcileIndexedRecord(record, remoteById, localByPath, handledPaths, missingMode, deferred)),
       );
@@ -895,6 +936,19 @@ export class SyncEngine {
       const fileId = crypto.randomUUID();
       await this.attempt(`path:${markerPath}`, folder.path, () => this.withFileLock(fileId, () => this.uploadMarker(fileId, markerPath)));
       handledPaths.add(markerPath);
+    }
+
+    // --- Phase E: the thorough check of the files that showed no sign of a change (see Phase A) ---
+    for (const record of recheckLater) {
+      if (this.disposed) return;
+      await this.attempt(record.fileId, record.localPath, () =>
+        this.withFileLock(record.fileId, async () => {
+          const current = await this.deps.localIndex.get(record.fileId);
+          // Synced meanwhile (edited here while this run was busy): the server list of this run is older than that.
+          if (!current || current.lastKnownVersion !== record.lastKnownVersion || current.lastContentHashBlinded !== record.lastContentHashBlinded) return;
+          await this.reconcileIndexedRecord(current, remoteById, localByPath, handledPaths, missingMode, null);
+        }),
+      );
     }
   }
 
