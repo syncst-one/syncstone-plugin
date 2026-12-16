@@ -2,6 +2,7 @@ import { currentLocale, t } from "../i18n/index.js";
 import { ItemView, Notice, TFile, normalizePath, setIcon, type WorkspaceLeaf } from "obsidian";
 import { actionLabel, diffLines, fromBase64, numberDiffLines, unpackBlob, withContext, type RevisionEntry } from "@websync/shared";
 import type SyncstonePlugin from "../main.js";
+import { assertInsideVault } from "../sync/FileSystemAdapter.js";
 import { baseName, decoder, extOf, formatBytes, IMAGE_EXT, MAX_PREVIEW_BYTES, parentOf, TEXT_EXT } from "./historyFormat.js";
 import { authorsLabel, toHistoryEntry, type HistoryEntry } from "./historyGroups.js";
 
@@ -156,6 +157,7 @@ export class HistoryDiffView extends ItemView {
   private async saveCopy(entry: RevisionEntry, bytes: Uint8Array): Promise<void> {
     if (!entry.path) return;
     try {
+      assertInsideVault(entry.path);
       const stamp = new Date(entry.createdAt).toLocaleString("sv-SE").slice(0, 16).replace(":", "-");
       const path = await this.freePath(entry.path, stamp);
       const folder = parentOf(path);

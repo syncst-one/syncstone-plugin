@@ -1142,6 +1142,7 @@ export class SyncEngine {
       console.error(`Syncstone: could not decrypt the path of file ${remoteItem.id} - skipped.`, err);
       return;
     }
+    if (this.deps.isConfigPath(path)) return; // not a place for notes: this device's copy stays where it is
 
     const samePath = path === record.localPath;
     if (!samePath) {
