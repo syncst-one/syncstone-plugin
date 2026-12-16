@@ -36,6 +36,7 @@ import type { CryptoService } from "./CryptoService.js";
 import type { DecodedFileListItem, RemoteApiClient } from "./RemoteApiClient.js";
 import type { SyncLog } from "./SyncLog.js";
 import { errorArgs } from "./errorArgs.js";
+import { isInsideVault, isSameOrBelow } from "./pathGuard.js";
 
 type ConfigCategory = Exclude<keyof ConfigSyncSettings, "enabled" | "lastSyncedGlobalVersion" | "known" | "rejoin">;
 
@@ -168,7 +169,7 @@ export class ConfigSyncEngine {
       } catch {
         continue; // not decryptable with this passphrase's key - ignore, main engine already logs a warning for its own items
       }
-      if (!path.startsWith(configPrefix) || this.isOwnPluginPath(path)) continue;
+      if (!path.startsWith(configPrefix) || !isInsideVault(path) || this.isOwnPluginPath(path)) continue;
       remoteByPath.set(path, item);
     }
 
@@ -592,7 +593,7 @@ export class ConfigSyncEngine {
   }
 
   private isOwnPluginPath(path: string): boolean {
-    return path === this.deps.pluginDir || path.startsWith(`${this.deps.pluginDir}/`);
+    return isSameOrBelow(path, this.deps.pluginDir);
   }
 
   private categoryFor(path: string, roots: Record<ConfigCategory, string[]>): ConfigCategory | null {

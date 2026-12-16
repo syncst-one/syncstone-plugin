@@ -1,17 +1,12 @@
 import { normalizePath, TFile, TFolder, type App } from "obsidian";
+import { isInsideVault } from "./pathGuard.js";
 
 /**
  * Remote paths are authored by other devices of the vault. Reject anything that could leave the vault root
  * (parent segments, absolute or drive paths, backslashes) before it reaches a write, rename or delete.
  */
 export function assertInsideVault(path: string): void {
-  const bad =
-    path.includes("\\") ||
-    path.includes("\u0000") ||
-    path.startsWith("/") ||
-    /^[a-zA-Z]:/.test(path) ||
-    path.split("/").some((segment) => segment === ".." || segment === ".");
-  if (bad) throw new Error("Refusing a path outside the vault: " + JSON.stringify(path));
+  if (!isInsideVault(path)) throw new Error("Refusing a path outside the vault: " + JSON.stringify(path));
 }
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -126,6 +121,7 @@ export class FileSystemAdapter {
    * physically on disk also keeps `pruneEmptyParentFolders` from removing a folder that is meant to stay.
    */
   async writeMarker(markerPath: string): Promise<void> {
+    assertInsideVault(markerPath);
     const normalized = normalizePath(markerPath);
     await this.ensureParentFolder(normalized);
     if (await this.app.vault.adapter.exists(normalized)) return;

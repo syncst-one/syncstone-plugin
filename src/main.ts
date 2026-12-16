@@ -1,4 +1,4 @@
-import { MarkdownView, normalizePath, Notice, Plugin, TFile } from "obsidian";
+import { MarkdownView, Notice, Plugin, TFile } from "obsidian";
 import { applyHistoryTexts, t } from "./i18n";
 import { REMOTE_POLL_INTERVAL_MS, toBase64, unpackBlob, type HealthResponse, type MeResponse } from "@websync/shared";
 import { DEFAULT_SETTINGS, localIndexNameFor, type SyncstoneSettings } from "./types.js";
@@ -11,6 +11,7 @@ import { COMPAT_UNKNOWN, evaluateCompat, type CompatInfo } from "./sync/compat.j
 import { CryptoService } from "./sync/CryptoService.js";
 import { VaultLinkManager } from "./sync/VaultLinkManager.js";
 import { FileSystemAdapter } from "./sync/FileSystemAdapter.js";
+import { isProtectedPath } from "./sync/pathGuard.js";
 import { LocalIndex } from "./sync/LocalIndex.js";
 import { SyncEngine } from "./sync/SyncEngine.js";
 import { ConfigSyncEngine } from "./sync/ConfigSyncEngine.js";
@@ -222,9 +223,9 @@ export default class SyncstonePlugin extends Plugin {
     ).open();
   }
 
-  /** Paths owned by ConfigSyncEngine (the config folder), which the file sync leaves alone. */
+  /** Paths the file sync leaves alone: the config folder (owned by ConfigSyncEngine) and Git's data. */
   private isConfigPath(path: string): boolean {
-    return normalizePath(path).toLowerCase().startsWith(`${this.app.vault.configDir}/`.toLowerCase());
+    return isProtectedPath(path, this.app.vault.configDir);
   }
 
   /** The user confirmed they have a backup (from the notice, the settings tab or the status menu): start syncing. */
