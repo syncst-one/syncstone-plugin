@@ -89,8 +89,8 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
     this.renderPlanSection(containerEl);
     this.renderSyncStatusSection(containerEl);
     this.renderConfigSyncSection(containerEl);
-    this.renderSitesSection(containerEl);
     this.renderSkippedSection(containerEl);
+    this.renderSitesSection(containerEl);
     this.renderAdvancedSection(containerEl);
   }
 
