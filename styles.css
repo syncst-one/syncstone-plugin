@@ -477,7 +477,11 @@ details[open] > .syncstone-section-title::before {
 }
 .syncstone-history-footer {
   font-size: var(--font-ui-smaller);
-  color: var(--text-faint);
+  color: var(--text-muted);
+}
+/* Phones and tablets: a clear gap to the bar at the bottom of the drawer. */
+.is-mobile .workspace-drawer .syncstone-history-footer {
+  margin-bottom: 20px;
 }
 .syncstone-history-filters {
   display: flex;
