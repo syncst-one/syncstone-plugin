@@ -61,7 +61,7 @@ export function authorsLabel(entries: readonly HistoryEntry[], showAccount: bool
   for (const entry of entries) {
     for (const author of authorsOf(entry)) {
       const device = author.deviceName || unknownDevice;
-      const name = showAccount && author.username ? `${device} · ${author.username}` : device;
+      const name = showAccount && author.username ? `${author.username}: ${device}` : device;
       if (!names.includes(name)) names.push(name);
     }
   }

@@ -178,8 +178,13 @@ export class HistoryView extends ItemView {
   // Rendering
   // ------------------------------------------------------------------
 
+  /** Which list was drawn last (see `loadedFor`): the same one keeps its scroll position when it is drawn again. */
+  private renderedFor: string | null = null;
+
   private render(): void {
     const el = this.contentEl;
+    const scrollTop = this.renderedFor === this.loadedFor ? (el.querySelector(".syncstone-history-list")?.scrollTop ?? 0) : 0;
+    this.renderedFor = this.loadedFor;
     el.empty();
 
     const toggle = el.createDiv({ cls: "syncstone-history-toggle" });
@@ -197,10 +202,13 @@ export class HistoryView extends ItemView {
     if (this.mode === "file") this.renderFile(el);
     else this.renderVault(el);
 
-    if (this.loading) el.createDiv({ cls: "syncstone-history-empty", text: t("p.loading") });
+    // While older entries load, the button stays where it is (disabled), so the list keeps its size.
+    const older = this.nextBefore !== null && this.entries.length > 0;
+    if (this.loading && !older) el.createDiv({ cls: "syncstone-history-empty", text: t("p.loading") });
     if (this.error) el.createDiv({ cls: "syncstone-history-empty mod-error", text: this.error });
-    if (this.nextBefore && !this.loading) {
-      const more = el.createEl("button", { cls: "syncstone-history-more", text: t("p.loadOlder") });
+    if (older) {
+      const more = el.createEl("button", { cls: "syncstone-history-more", text: t(this.loading ? "p.loading" : "p.loadOlder") });
+      more.disabled = this.loading;
       more.onclick = () => {
         const vaultId = this.vaultId;
         if (!vaultId || !this.nextBefore) return;
@@ -216,6 +224,8 @@ export class HistoryView extends ItemView {
             : t("p.footerVault", { days: this.retentionDays }),
       });
     }
+    const list = el.querySelector(".syncstone-history-list");
+    if (list && scrollTop > 0) list.scrollTop = scrollTop;
   }
 
   private renderFile(el: HTMLElement): void {
@@ -257,8 +267,8 @@ export class HistoryView extends ItemView {
       const head = body.createDiv({ cls: "syncstone-history-line", text: when });
       if (blockIndex === 0 && newest.action !== "delete") head.createSpan({ cls: "syncstone-history-badge", text: t("p.current") });
       const what = isBlock ? t("p.versionsCount", { count: block.length }) : actionLabel(newest);
-      const size = newest.action !== "rename" && newest.action !== "delete" ? ` · ${formatBytes(newest.size)}` : "";
-      body.createDiv({ cls: "syncstone-history-note", text: `${what} · ${authorsLabel(block, accounts, unknown)}${size}` });
+      const size = newest.action !== "rename" && newest.action !== "delete" ? `, ${formatBytes(newest.size)}` : "";
+      body.createDiv({ cls: "syncstone-history-note", text: `${what} (${authorsLabel(block, accounts, unknown)})${size}` });
       row.onclick = () => {
         this.selectedId = newest.id;
         this.render();
@@ -278,7 +288,7 @@ export class HistoryView extends ItemView {
       for (const entry of block) {
         const sub = list.createDiv({ cls: `syncstone-history-item is-sub${entry.id === this.selectedId ? " is-selected" : ""}` });
         const subBody = sub.createDiv({ cls: "syncstone-history-body" });
-        subBody.createDiv({ cls: "syncstone-history-note", text: `${timeLabel(entry.createdAt)} · ${authorsLabel([entry], accounts, unknown)} · ${formatBytes(entry.size)}` });
+        subBody.createDiv({ cls: "syncstone-history-note", text: `${timeLabel(entry.createdAt)} (${authorsLabel([entry], accounts, unknown)}), ${formatBytes(entry.size)}` });
         sub.onclick = () => {
           this.selectedId = entry.id;
           this.render();
@@ -347,7 +357,7 @@ export class HistoryView extends ItemView {
       body.createDiv({ cls: `syncstone-history-line${entry.action === "delete" ? " is-deleted" : ""}`, text: path, attr: { title: path } });
       const when = block.length > 1 ? `${timeLabel(oldest.createdAt)}–${timeLabel(entry.createdAt)}` : timeLabel(entry.createdAt);
       const what = block.length > 1 ? t("p.versionsCount", { count: block.length }) : actionLabel(entry);
-      body.createDiv({ cls: "syncstone-history-note", text: `${when} · ${what} · ${authorsLabel(block, accounts, unknown)}` });
+      body.createDiv({ cls: "syncstone-history-note", text: `${when}, ${what} (${authorsLabel(block, accounts, unknown)})` });
       if (kind !== "folder") {
         row.onclick = () => {
           this.mode = "file";

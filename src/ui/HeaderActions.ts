@@ -127,7 +127,7 @@ export class SyncstoneHeaderActions {
         avatars.createSpan({ cls: "syncstone-avatar syncstone-avatar-more", text: `+${presence.length - shown}` });
       }
       const live = t("p.liveWith", { names: presence.map((peer) => peer.name).join(", ") });
-      tooltip = `${tooltip} · ${live}`;
+      tooltip = `${tooltip}\n${live}`;
     }
     setTooltip(el, tooltip, { placement: "bottom" });
   }
