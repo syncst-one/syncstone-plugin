@@ -1744,6 +1744,7 @@ export class SyncEngine {
       if (text === null) await this.deps.localIndex.deleteBase(fileId);
       else await this.deps.localIndex.putBase({ fileId, hash: hashBase64, text });
     } catch (err) {
+      if (this.disposed) return; // stopped meanwhile: see logError
       console.warn("Syncstone: could not store the merge base", err);
     }
   }
