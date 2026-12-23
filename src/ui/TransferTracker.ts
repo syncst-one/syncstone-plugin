@@ -92,6 +92,11 @@ export class TransferTracker {
     this.finishIfIdle();
   }
 
+  /** The sync has dealt with this file: if it still waits, there was nothing to move. A new edit's own circle stays. */
+  settled(path: string): void {
+    if (!this.transfers.get(path)?.passive) this.release(path);
+  }
+
   begin(path: string, total = 0, now = Date.now()): void {
     this.cancelClear();
     this.failed.delete(path);

@@ -19,6 +19,7 @@ import { errorArgs } from "./errorArgs.js";
 import { t } from "../i18n/index.js";
 import { TransferCancelled, SyncstoneApiError } from "./httpClient.js";
 import { isExternalPath } from "./pathGuard.js";
+import type { SkippedFiles, SkipReason } from "./SkippedFiles.js";
 
 /** Notes up to this size are kept as merge base and can be merged when edited on two devices. */
 const MERGE_MAX_BYTES = 1024 * 1024;
@@ -110,11 +111,10 @@ export interface SyncEngineDeps {
    * answer. Without it such files are brought back.
    */
   askAboutMissingFiles?: (count: number) => Promise<"delete" | "restore" | null>;
-  /**
-   * When this device last checked every file in full (read and compared each one). Kept per device. Without it every
-   * full sync is such a check.
-   */
-  thoroughCheck?: { lastAt: () => number | null; done: (at: number) => void };
+  /** Remembers the files left out because of their size (see SkippedFiles). */
+  skipped?: SkippedFiles;
+  /** Largest file the server takes for this vault, as far as known (its owner's limit): larger ones are not sent at all. */
+  accountMaxFileBytes?: () => number | null;
   /** True while the account is read-only (trial / subscription over): uploads are skipped instead of being refused one by one. */
   isReadOnly?: () => boolean;
   /** The server refused a write because the account is read-only (402) or the storage quota is used up (413). */
@@ -139,8 +139,12 @@ function isHiddenFolder(folderPath: string): boolean {
   return folderPath.split("/").some((segment) => segment.startsWith("."));
 }
 
-/** A full check of every file at least this often (otherwise files that did not change are not read again). */
-const THOROUGH_EVERY_MS = 24 * 60 * 60 * 1000;
+/** The background check reads a file again when it was last read this long ago (a phone less often: battery). */
+const RECHECK_AFTER_MS = 24 * 60 * 60 * 1000;
+const RECHECK_AFTER_MOBILE_MS = 7 * RECHECK_AFTER_MS;
+/** Pause between two files of the background check, so the app stays smooth. */
+const RECHECK_PAUSE_MS = 5;
+const RECHECK_PAUSE_MOBILE_MS = 25;
 /** Files up to this size count as small: they go first (notes before large PDFs and images). */
 const SMALL_FILE_BYTES = 256 * 1024;
 /** New files up to this size are transferred several at once; larger ones one after the other. */
@@ -172,8 +176,6 @@ function byPriority<T>(items: T[], size: (item: T) => number, when: (item: T) =>
 export class SyncEngine {
   private readonly debounceTimers = new Map<string, ReturnType<typeof window.setTimeout>>();
   private readonly fileLocks = new Map<string, Promise<unknown>>();
-  /** File ids already warned about as oversized-for-mobile this session, so the Notice doesn't repeat on every poll/full-sync pass. */
-  private readonly warnedOversizedIds = new Set<string>();
   /** "Still editing this file" session ids (by fileId), folding a burst of saves into one history entry. */
   private readonly editSessions = new Map<string, { id: string; at: number }>();
   private syncing = false;
@@ -230,8 +232,10 @@ export class SyncEngine {
    * another device's edit (that would merge it with the newer typing here and could write over it).
    */
   private readonly sentNotConfirmed = new Map<string, Array<{ hash: string; bytes: Uint8Array }>>();
-  /** The running full sync reads every file (see `runFullSync`). */
-  private thoroughRun = true;
+  /** The next full sync also sends files again that the server refused as too large (the owner's plan may have changed). */
+  private retryRefused = false;
+  /** The background check that is going, by its start time (a newer one replaces it). */
+  private recheckRun = 0;
   /** A poll was asked for while a sync was running (see `runIncrementalPoll`). */
   private pollWanted = false;
   /** Files whose write was refused as outdated and are being merged right now (guards against going round in circles). */
@@ -309,14 +313,13 @@ export class SyncEngine {
   // ============================================================
 
   /**
-   * `thorough`: every file is read and compared (the sync button does that). Otherwise files whose size and time did not
-   * change since they were last synced, and that are unchanged on the server too, are not read again; a thorough check
-   * still runs once a day.
+   * Files whose size and time did not change since they were last synced, and that are unchanged on the server too, are
+   * not read again; `recheckFiles` does that in the background.
    */
-  async runFullSync(options: { thorough?: boolean } = {}): Promise<void> {
+  async runFullSync(): Promise<void> {
     if (this.deps.isPaused() || this.syncing) return;
     this.syncing = true;
-    const run = this.fullSyncRun(options);
+    const run = this.fullSyncRun();
     this.running = run;
     try {
       await run;
@@ -347,18 +350,16 @@ export class SyncEngine {
    * A full sync that really runs: waits for one that is already going (the first sync after start, a poll) and then does
    * its own. The sync button uses it, so its "finished" means this run is done, not that another one was in the way.
    */
-  async runFullSyncNow(options: { thorough?: boolean } = {}): Promise<void> {
+  async runFullSyncNow(): Promise<void> {
     for (;;) {
       await this.whenIdle();
       if (this.deps.isPaused()) return;
-      if (!this.syncing) return this.runFullSync(options);
+      if (!this.syncing) return this.runFullSync();
       await new Promise((resolve) => window.setTimeout(resolve, 100)); // never spin, whatever holds the flag
     }
   }
 
-  private async fullSyncRun(options: { thorough?: boolean }): Promise<void> {
-    const lastThorough = this.deps.thoroughCheck?.lastAt() ?? null;
-    this.thoroughRun = options.thorough === true || !this.deps.thoroughCheck || lastThorough === null || Date.now() - lastThorough >= THOROUGH_EVERY_MS;
+  private async fullSyncRun(): Promise<void> {
     // A full sync moves the cursor while it works. If it dies half way, the files it did not reach must be fetched
     // again by the next poll - so the cursor goes back to where it was instead of staying at the newest version seen.
     const cursorBefore = this.currentGlobalVersion;
@@ -366,8 +367,11 @@ export class SyncEngine {
     const upBefore = log?.total("up") ?? 0;
     const downBefore = log?.total("down") ?? 0;
     this.runFailures = 0;
+    let complete = false;
+    this.deps.skipped?.startRun();
     try {
       await this.doFullSync();
+      complete = !this.disposed && this.runFailures === 0;
       this.lastSyncedAt = Date.now();
       // What failed must be fetched again: the cursor stays where it was, and the poll runs a full sync once the pause is over.
       if (this.runFailures > 0) {
@@ -375,7 +379,6 @@ export class SyncEngine {
         this.fullSyncRetryAt = Date.now() + FAILURE_BACKOFF_MS;
       } else {
         this.fullSyncRetryAt = null;
-        if (this.thoroughRun) this.deps.thoroughCheck?.done(Date.now());
       }
       await this.persistState();
       log?.add({ kind: "summary", args: [log.total("up") - upBefore, log.total("down") - downBefore, this.runFailures] });
@@ -385,9 +388,59 @@ export class SyncEngine {
       throw err;
     } finally {
       this.syncing = false;
+      this.retryRefused = false;
+      this.deps.skipped?.endRun(complete);
       // Whatever was announced to the rings but needed no transfer after all (same content on both sides) goes away.
       this.deps.transfers?.dropQueued();
     }
+  }
+
+  /**
+   * Reads files that look unchanged once in a while and compares them with what was last synced: finds a change that
+   * left size and time as they were. Runs apart from the sync, one file at a time, and steps back while a sync runs, so
+   * nothing waits for it. Every file that was read is stamped with the time: a check that was cut short (app closed)
+   * goes on with the rest the next time instead of starting over. `all`: every file, however recently it was read.
+   */
+  async recheckFiles(all = false): Promise<void> {
+    const run = Date.now();
+    this.recheckRun = run;
+    const mobile = Platform.isMobile;
+    const before = all ? run : run - (mobile ? RECHECK_AFTER_MOBILE_MS : RECHECK_AFTER_MS);
+    const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+    const stopped = () => this.disposed || this.recheckRun !== run || this.deps.isPaused();
+    const due = (await this.deps.localIndex.getAll())
+      .filter((record) => record.localStamp && record.localStamp.at < before)
+      .sort((a, b) => (a.localStamp?.at ?? 0) - (b.localStamp?.at ?? 0));
+    for (const { fileId } of due) {
+      while (this.syncing && !stopped()) await pause(200);
+      if (stopped()) return;
+      try {
+        const changedPath = await this.withFileLock(fileId, () => this.recheckFile(fileId));
+        if (changedPath) await this.processLocalChange("modify", changedPath);
+      } catch (err) {
+        if (this.disposed) return;
+        console.warn("Syncstone: background check of a file failed", err); // the sync itself reports a file it cannot handle
+      }
+      await pause(mobile ? RECHECK_PAUSE_MOBILE_MS : RECHECK_PAUSE_MS);
+    }
+  }
+
+  /** Reads one file. Returns its path when its content is not what was last synced, null when all is well. */
+  private async recheckFile(fileId: string): Promise<string | null> {
+    const record = await this.deps.localIndex.get(fileId);
+    const file = record && this.deps.fs.getFileByPath(record.localPath);
+    const stamp = record?.localStamp;
+    if (!record || !file || !stamp || stamp.hash !== record.lastContentHashBlinded) return null;
+    // Size or time changed: a visible change, the sync takes care of it. A live note belongs to its session.
+    if (file.stat.size !== stamp.size || file.stat.mtime !== stamp.mtime || this.deps.isCollabLive?.(fileId)) return null;
+    if (Platform.isMobile && file.stat.size > this.mobileLimit()) return null;
+    const at = Date.now();
+    const bytes = await this.readLocal(file);
+    if (!bytes) return null;
+    const hash = toBase64(await this.deps.crypto.hashContent(bytes));
+    if (hash !== record.lastContentHashBlinded) return record.localPath;
+    if (file.stat.size === stamp.size && file.stat.mtime === stamp.mtime) await this.deps.localIndex.put({ ...record, localStamp: { ...stamp, at } });
+    return null;
   }
 
   async runIncrementalPoll(): Promise<void> {
@@ -443,6 +496,7 @@ export class SyncEngine {
   retryFailed(): void {
     this.failed.clear();
     this.fullSyncRetryAt = null;
+    this.retryRefused = true;
   }
 
   /** How many files the last full sync or poll could not handle (they are retried; see the sync log for why). */
@@ -475,6 +529,17 @@ export class SyncEngine {
       this.logError(err, path);
       if (path) this.deps.transfers?.fail(path, t("p.fail.error", { error: errorArgs(err)[0] ?? "" }));
       return false;
+    } finally {
+      if (path) this.deps.transfers?.settled(path); // looked at: whatever is still waiting there needed no transfer
+    }
+  }
+
+  /** `path` is left out because of its size: remembered, and the user hears about it once. */
+  private skip(path: string, size: number, reason: SkipReason, limit: number, fileId?: string): void {
+    this.deps.transfers?.release(path);
+    this.deps.transfers?.clearFailure(path);
+    if (this.deps.skipped?.add({ path, size, reason, limit, ...(fileId ? { fileId } : {}) }) ?? true) {
+      this.deps.log?.add({ kind: "skipped", path, args: reason === "account" ? [size, limit] : [size] });
     }
   }
 
@@ -496,6 +561,7 @@ export class SyncEngine {
       this.markLocallyDeleted(path);
       this.deps.transfers?.release(path); // deleted before it was sent: nothing to wait for
       this.deps.transfers?.clearFailure(path);
+      this.deps.skipped?.remove(path);
     } else this.deps.transfers?.queue([path], Date.now(), true);
     this.scheduleDebounced(path, () => this.afterPendingRename(path, () => this.processLocalChange(type, path)), path);
   }
@@ -558,6 +624,7 @@ export class SyncEngine {
     const newPath = file.path;
     this.deps.transfers?.release(oldPath); // renamed before it was sent: the waiting circle belongs to the old name
     this.deps.transfers?.clearFailure(oldPath);
+    this.deps.skipped?.remove(oldPath);
     if (this.ownRenames.get(newPath) === oldPath) {
       // Our own move (another device renamed the file): the server already has the new name. An edit that was still
       // waiting under the old name goes along to the new one.
@@ -831,17 +898,10 @@ export class SyncEngine {
       (record) => remoteById.get(record.fileId)?.contentSize ?? localByPath.get(record.localPath)?.stat.size ?? 0,
       (record) => Math.max(Date.parse(remoteById.get(record.fileId)?.updatedAt ?? "") || 0, localByPath.get(record.localPath)?.stat.mtime ?? 0),
     ).sort((a, b) => Number(changedFirst.get(b.fileId)) - Number(changedFirst.get(a.fileId)));
-    // A thorough run reads every file. Files that show no sign of a change on either side (same size and time here, same
-    // version on the server) are almost always the same: they are read at the very end (Phase E), so new files from both
-    // sides do not wait for that. Their paths count as taken meanwhile, exactly like a run that is not thorough skips them.
-    const recheckLater = this.thoroughRun ? orderedRecords.filter((record) => !changedFirst.get(record.fileId)) : [];
-    const recheckIds = new Set(recheckLater.map((record) => record.fileId));
-    for (const record of recheckLater) handledPaths.add(record.localPath);
     // Renames whose new name is still taken by another file of this pass (swapped names) are retried at the end.
     const deferred: LocalIndexRecord[] = [];
     for (const record of orderedRecords) {
       if (this.disposed) return;
-      if (recheckIds.has(record.fileId)) continue;
       await this.attempt(record.fileId, record.localPath, () =>
         this.withFileLock(record.fileId, () => this.reconcileIndexedRecord(record, remoteById, localByPath, handledPaths, missingMode, deferred)),
       );
@@ -940,19 +1000,6 @@ export class SyncEngine {
       await this.attempt(`path:${markerPath}`, folder.path, () => this.withFileLock(fileId, () => this.uploadMarker(fileId, markerPath)));
       handledPaths.add(markerPath);
     }
-
-    // --- Phase E: the thorough check of the files that showed no sign of a change (see Phase A) ---
-    for (const record of recheckLater) {
-      if (this.disposed) return;
-      await this.attempt(record.fileId, record.localPath, () =>
-        this.withFileLock(record.fileId, async () => {
-          const current = await this.deps.localIndex.get(record.fileId);
-          // Synced meanwhile (edited here while this run was busy): the server list of this run is older than that.
-          if (!current || current.lastKnownVersion !== record.lastKnownVersion || current.lastContentHashBlinded !== record.lastContentHashBlinded) return;
-          await this.reconcileIndexedRecord(current, remoteById, localByPath, handledPaths, missingMode, null);
-        }),
-      );
-    }
   }
 
   /**
@@ -981,7 +1028,6 @@ export class SyncEngine {
 
   /**
    * The file of this size and time here was last found to have the content that the server still has: nothing to read.
-   * A thorough sync never takes this shortcut.
    */
   private unchangedHere(record: LocalIndexRecord, item: DecodedFileListItem, file: TFile): boolean {
     const stamp = record.localStamp;
@@ -1202,7 +1248,7 @@ export class SyncEngine {
       return;
     }
 
-    if (!this.thoroughRun && samePath && this.unchangedHere(record, remoteItem, currentLocalFile)) {
+    if (samePath && this.unchangedHere(record, remoteItem, currentLocalFile)) {
       this.bumpGlobalVersion(remoteItem.version);
       return;
     }
@@ -1286,6 +1332,7 @@ export class SyncEngine {
     const record = await this.deps.localIndex.get(item.id);
 
     if (item.isDeleted) {
+      this.deps.skipped?.removeById(item.id);
       if (record) {
         const localFile = this.deps.fs.getFileByPath(record.localPath);
         if (isMarkerPath(record.localPath)) {
@@ -1853,17 +1900,13 @@ export class SyncEngine {
     why: LogReason | undefined,
     base: string | null,
   ): Promise<void> {
-    if (Platform.isMobile && file.stat.size > this.mobileLimit()) {
-      this.deps.transfers?.fail(file.path, t("p.fail.tooBigMobile", { size: formatBytes(file.stat.size) }));
-      if (!this.warnedOversizedIds.has(fileId)) {
-        this.warnedOversizedIds.add(fileId);
-        this.deps.log?.add({ kind: "skipped", path: file.path, args: [file.stat.size] });
-        new Notice(
-          t("p.sync.tooBigMobile", { path: file.path, size: formatBytes(file.stat.size) }),
-        );
-      }
-      return;
-    }
+    const size = file.stat.size;
+    if (Platform.isMobile && size > this.mobileLimit()) return this.skip(file.path, size, "device", this.mobileLimit());
+    // Over the limit of the account: the server would refuse it after all of it was sent. Before the account is loaded
+    // (right after the start), and in somebody else's vault, the limit of the last refusal counts.
+    const refused = this.deps.skipped?.get(file.path);
+    const accountLimit = this.deps.accountMaxFileBytes?.() ?? (refused?.reason === "account" && !this.retryRefused ? refused.limit : null);
+    if (accountLimit !== null && size > accountLimit) return this.skip(file.path, size, "account", accountLimit);
 
     // Read-only account: every write would be refused, so don't even encrypt and send. The file stays un-synced and
     // is picked up by the full sync that runs when the account can write again.
@@ -1936,6 +1979,7 @@ export class SyncEngine {
       ...(statBefore ? { localStamp: { ...statBefore, hash: toBase64(hash) } } : {}),
     };
     await this.deps.localIndex.put(record);
+    this.deps.skipped?.remove(file.path);
     this.sentNotConfirmed.delete(fileId);
     if (authors) this.deps.collabAuthorsSent?.(fileId, authors);
     this.noteOwnWrite(result.version);
@@ -1977,11 +2021,7 @@ export class SyncEngine {
       return true;
     }
     if (err.status === 413 && body.code === "file_too_large") {
-      this.deps.transfers?.fail(file.path, t("p.fail.tooBigServer", { size: formatBytes(file.stat.size), limit: formatBytes(body.maxFileBytes ?? 0) }));
-      if (!this.warnedOversizedIds.has(file.path)) {
-        this.warnedOversizedIds.add(file.path);
-        new Notice(t("p.sync.tooBigServer", { path: file.path, size: formatBytes(file.stat.size), limit: formatBytes(body.maxFileBytes ?? 0) }), 15_000);
-      }
+      this.skip(file.path, file.stat.size, "account", body.maxFileBytes ?? 0);
       return true;
     }
     if (err.status === 413 && body.code === "quota_exceeded") {
@@ -2020,17 +2060,7 @@ export class SyncEngine {
       return;
     }
 
-    if (Platform.isMobile && item.contentSize > this.mobileLimit()) {
-      this.deps.transfers?.fail(path, t("p.fail.tooBigMobile", { size: formatBytes(item.contentSize) }));
-      if (!this.warnedOversizedIds.has(item.id)) {
-        this.warnedOversizedIds.add(item.id);
-        this.deps.log?.add({ kind: "skipped", path, args: [item.contentSize] });
-        new Notice(
-          t("p.sync.tooBigMobile", { path, size: formatBytes(item.contentSize) }),
-        );
-      }
-      return;
-    }
+    if (Platform.isMobile && item.contentSize > this.mobileLimit()) return this.skip(path, item.contentSize, "device", this.mobileLimit(), item.id);
 
     const startedAt = Date.now();
     this.deps.transfers?.begin(path);
@@ -2065,6 +2095,7 @@ export class SyncEngine {
       lastContentHashBlinded: toBase64(item.contentHashBlinded),
       lastSyncedAt: new Date().toISOString(),
     });
+    this.deps.skipped?.remove(path);
     this.deps.log?.add({ kind: "down", path, why, args: [downloaded.byteLength] });
     await this.rememberBase(item.id, path, downloaded, toBase64(item.contentHashBlinded));
     this.bumpGlobalVersion(item.version);
@@ -2121,18 +2152,6 @@ export function conflictStamp(date = new Date()): string {
 function parentOf(path: string): string {
   const slash = path.lastIndexOf("/");
   return slash <= 0 ? "" : path.slice(0, slash);
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB"];
-  let value = bytes / 1024;
-  let unitIndex = 0;
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex++;
-  }
-  return `${value.toFixed(1)} ${units[unitIndex]}`;
 }
 
 export type { LocalIndexRecord };

@@ -14,6 +14,8 @@ import { FileSystemAdapter } from "./sync/FileSystemAdapter.js";
 import { isExternalPath, isProtectedPath } from "./sync/pathGuard.js";
 import { LocalIndex } from "./sync/LocalIndex.js";
 import { SyncEngine } from "./sync/SyncEngine.js";
+import { baseName, formatBytes } from "./ui/historyFormat.js";
+import { SkippedFiles, type SkippedFile } from "./sync/SkippedFiles.js";
 import { ConfigSyncEngine } from "./sync/ConfigSyncEngine.js";
 import { SyncLog } from "./sync/SyncLog.js";
 import { LiveSyncClient } from "./sync/LiveSyncClient.js";
@@ -47,6 +49,8 @@ export default class SyncstonePlugin extends Plugin {
   fsAdapter!: FileSystemAdapter;
 
   syncEngine: SyncEngine | null = null;
+  /** The files of the linked vault that are too large to sync here. */
+  skippedFiles: SkippedFiles | null = null;
   configSyncEngine: ConfigSyncEngine | null = null;
   localIndex: LocalIndex | null = null;
   /** Websites of the linked vault (owner only); made on first use while sync runs. */
@@ -279,10 +283,17 @@ export default class SyncstonePlugin extends Plugin {
     try {
       const account = await this.remoteApi.getMe();
       const wasBlocked = this.writeBlockReason() !== null;
+      const previousLimit = this.account?.maxFileBytes;
       const changed = JSON.stringify([account.storageUsedBytes, account.storageQuotaBytes, account.readOnly]) !== JSON.stringify([this.account?.storageUsedBytes, this.account?.storageQuotaBytes, this.account?.readOnly]);
       this.account = account;
       if (changed) this.statusBar?.refresh();
+      const limit = account.maxFileBytes;
+      const limitChanged = limit !== previousLimit;
       const reason = this.writeBlockReason();
+      if (limitChanged && !reason && !this.settings.linkedVault?.memberKey && this.skippedFiles?.list().some((file) => file.reason === "account" && (limit === null || file.size <= limit))) {
+        // A larger plan: files that were over the limit fit now.
+        void this.syncEngine?.runFullSyncNow().catch((err) => console.error("Syncstone: sync after the file limit changed failed", err));
+      }
       if (reason) this.notifyWriteBlocked(reason);
       else if (wasBlocked) {
         // Room again (files deleted, plan bought): forget the notice and upload what was skipped meanwhile.
@@ -482,6 +493,15 @@ export default class SyncstonePlugin extends Plugin {
     await localIndex.open();
     this.localIndex = localIndex;
 
+    // Kept on this device only (not in the settings, which can travel to other devices with the settings sync).
+    const skippedKey = `syncstone-skipped-${linkedVault.vaultId}`;
+    const skipped = new SkippedFiles(
+      this.app.loadLocalStorage(skippedKey),
+      (files) => this.app.saveLocalStorage(skippedKey, files.length > 0 ? files : null),
+      (file) => this.announceSkipped(file),
+    );
+    this.skippedFiles = skipped;
+
     const syncEngine = new SyncEngine({
       vaultId: linkedVault.vaultId,
       crypto: this.cryptoService,
@@ -511,14 +531,8 @@ export default class SyncstonePlugin extends Plugin {
       transfers: this.transfers,
       log: this.syncLog,
       initialGlobalVersion: linkedVault.lastSyncedGlobalVersion,
-      // Kept on this device only (not in the settings, which can travel to other devices with the settings sync).
-      thoroughCheck: {
-        lastAt: () => {
-          const at: unknown = this.app.loadLocalStorage(`syncstone-thorough-check-${linkedVault.vaultId}`);
-          return typeof at === "number" ? at : null;
-        },
-        done: (at) => this.app.saveLocalStorage(`syncstone-thorough-check-${linkedVault.vaultId}`, at),
-      },
+      skipped,
+      accountMaxFileBytes: () => (linkedVault.memberKey ? null : (this.account?.maxFileBytes ?? null)),
       onStateChange: async (state) => {
         this.settings.lastSyncAt = state.lastSyncAt;
         if (this.settings.linkedVault) {
@@ -612,6 +626,7 @@ export default class SyncstonePlugin extends Plugin {
         console.error("Syncstone: first settings sync failed", err);
       }
       this.statusBar?.refresh();
+      this.recheckInBackground(syncEngine);
     })();
 
     // The engine ignores a poll while a sync is running, so these can start right away.
@@ -896,11 +911,39 @@ export default class SyncstonePlugin extends Plugin {
     this.liveSyncConnected = false;
     this.syncEngine?.dispose();
     this.syncEngine = null;
+    this.skippedFiles = null;
     this.configSyncEngine = null;
     this.localIndex?.close();
     this.localIndex = null;
     this.siteService = null;
     this.statusBar?.refresh();
+  }
+
+  private recheckInBackground(engine: SyncEngine, all = false): void {
+    if (this.syncEngine !== engine) return;
+    void engine.recheckFiles(all).catch((err) => {
+      if (this.syncEngine === engine) console.warn("Syncstone: background check failed", err);
+    });
+  }
+
+  private readonly newlySkipped = new Map<string, SkippedFile>();
+
+  /** Tells about files that are too large: one notice for all that turn up together, and never again for the same file. */
+  private announceSkipped(file: SkippedFile): void {
+    this.newlySkipped.set(file.path, file);
+    if (this.newlySkipped.size > 1) return;
+    window.setTimeout(() => {
+      const files = [...this.newlySkipped.values()];
+      this.newlySkipped.clear();
+      if (!this.skippedFiles || files.length === 0) return; // stopped meanwhile: told by the next sync
+      const [first] = files;
+      const text =
+        files.length === 1
+          ? t("p.skip.noticeOne", { name: baseName(first.path), size: formatBytes(first.size) })
+          : t("p.skip.noticeMany", { count: files.length });
+      new Notice(text, 12_000);
+      this.skippedFiles.markTold(files.map((f) => f.path));
+    }, 2000);
   }
 
   async runManualSync(): Promise<void> {
@@ -918,11 +961,12 @@ export default class SyncstonePlugin extends Plugin {
     this.statusBar?.refresh();
     try {
       engine.retryFailed();
-      await engine.runFullSyncNow({ thorough: true }); // the button checks every file
+      await engine.runFullSyncNow();
       if (this.syncEngine !== engine) return; // stopped meanwhile (signed out, unlinked)
       await this.configSyncEngine?.run();
       const failed = engine.failedCount;
       new Notice(failed > 0 ? t("p.syncPartial", { count: failed }) : t("p.syncDone"));
+      this.recheckInBackground(engine, true); // the button also has every file read again, without waiting for it
     } catch (err) {
       console.error("Syncstone: sync failed", err);
       new Notice(t("p.syncFailed", { error: (err as Error).message }));
