@@ -619,7 +619,7 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
     if (!showsPlanSection(info)) return;
 
     const planBytes = info.plans.find((plan) => plan.id === (info.plan ?? info.compedPlan))?.quotaBytes ?? null;
-    const stateLabel = t(`p.plan.state.${info.state}`) + (planBytes ? ` · ${formatBytes(planBytes)}` : "");
+    const stateLabel = t(`p.plan.state.${info.state}`) + (planBytes ? `, ${formatBytes(planBytes)}` : "");
     const containerEl = this.section(parent, "plan", t("p.plan.title"));
     const date = (iso: string) => new Date(iso).toLocaleDateString();
     const webUrl = (this.plugin.account?.webUrl ?? this.plugin.serverUrl).replace(/\/+$/, "");
@@ -934,7 +934,7 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
       const row = new Setting(containerEl).setName(baseName(path));
       const folder = parentOf(path);
       if (folder) row.descEl.createDiv({ text: folder });
-      row.descEl.createDiv({ text: `${formatBytes(size)} · ${why}` });
+      row.descEl.createDiv({ text: `${formatBytes(size)}, ${why}` });
     }
   }
 

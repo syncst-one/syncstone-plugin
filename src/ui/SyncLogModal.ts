@@ -201,10 +201,11 @@ function detail(entry: LogEntry): string {
       if (typeof first === "string") parts.push(t("p.log.copySaved", { path: first }));
       break;
     case "error":
-      for (const arg of entry.args ?? []) if (typeof arg === "string") parts.push(arg);
+      // The message, and behind it the request that failed.
+      if (typeof first === "string") parts.push(typeof entry.args?.[1] === "string" ? `${first} (${entry.args[1]})` : first);
       break;
   }
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 function formatSize(bytes: number): string {
