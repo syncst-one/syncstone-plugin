@@ -320,7 +320,11 @@ details[open] > .syncstone-section-title::before {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px !important;
+}
+/* No !important: on phones and tablets Obsidian keeps room at the bottom for its own bar, which fades out what is behind it. */
+.workspace-leaf-content .view-content.syncstone-history {
+  padding: 8px;
+  padding-bottom: max(8px, var(--safe-area-inset-bottom, 0px));
 }
 .syncstone-history-toggle {
   display: flex;
@@ -532,6 +536,11 @@ details[open] > .syncstone-section-title::before {
   min-height: 0;
   overflow: auto;
   padding: 8px 16px 24px;
+}
+/* Phones: the last lines can be scrolled out from behind Obsidian's floating bar. */
+.is-phone.is-floating-nav .syncstone-revdiff-body,
+.is-phone.auto-full-screen .syncstone-revdiff-body {
+  padding-bottom: calc(24px + var(--view-bottom-spacing));
 }
 .syncstone-revdiff-note {
   padding: 8px 0 0;
