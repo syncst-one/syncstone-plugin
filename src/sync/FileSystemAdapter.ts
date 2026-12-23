@@ -1,5 +1,5 @@
 import { normalizePath, TFile, TFolder, type App } from "obsidian";
-import { isInsideVault } from "./pathGuard.js";
+import { isExternalPath, isInsideVault } from "./pathGuard.js";
 
 /**
  * Remote paths are authored by other devices of the vault. Reject anything that could leave the vault root
@@ -41,8 +41,10 @@ export class FileSystemAdapter {
     return this.app.vault.getFiles();
   }
 
+  /** Never a file outside the vault, which Obsidian would hand out for its "file:" path. */
   getFileByPath(path: string): TFile | null {
     const normalized = normalizePath(path);
+    if (isExternalPath(normalized)) return null;
     const file = this.app.vault.getAbstractFileByPath(normalized);
     return file instanceof TFile ? file : null;
   }
@@ -241,6 +243,7 @@ export class FileSystemAdapter {
    * Best effort: a failure here must never fail the sync itself.
    */
   private async pruneEmptyParentFolders(path: string): Promise<void> {
+    if (isExternalPath(path)) return;
     const adapter = this.app.vault.adapter;
     let folderPath = parentFolderOf(path);
     while (folderPath) {

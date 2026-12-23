@@ -3,13 +3,22 @@
  * people), so a path is looked at before anything here is written, moved or deleted under it.
  */
 
-/** False for anything that could leave the vault root: parent segments, absolute or drive paths, backslashes. */
+/**
+ * True for a file outside the vault. Since Obsidian 1.14.4 such a file can be opened on the desktop: it is a `TFile`, its path is
+ * "file:" plus the path on disk, and the vault reads, writes and deletes it and sends its change events like for any note.
+ */
+export function isExternalPath(path: string): boolean {
+  return /^\s*file:/i.test(path);
+}
+
+/** False for anything that could leave the vault root: parent segments, absolute or drive paths, backslashes, external files. */
 export function isInsideVault(path: string): boolean {
   return !(
     path.includes("\\") ||
     path.includes("\u0000") ||
     path.startsWith("/") ||
     /^[a-zA-Z]:/.test(path) ||
+    isExternalPath(path) ||
     path.split("/").some((segment) => segment === ".." || segment === ".")
   );
 }
@@ -45,10 +54,10 @@ function isShortNameOf(name: string, folder: string): boolean {
 
 /**
  * Folders the file sync never touches, however the path is written: Obsidian's settings folder (it has its own sync,
- * ConfigSyncEngine) and the data of a Git repository in the vault.
+ * ConfigSyncEngine) and the data of a Git repository in the vault. Also files outside the vault.
  */
 export function isProtectedPath(path: string, configDir: string): boolean {
-  if (isSameOrBelow(path, configDir)) return true;
+  if (isExternalPath(path) || isSameOrBelow(path, configDir)) return true;
   const parts = foldPath(path);
   const root = foldPath(configDir);
   if (parts.length > 0 && root.length > 0 && isShortNameOf(parts[0], root[0])) return true;

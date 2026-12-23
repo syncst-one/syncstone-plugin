@@ -18,6 +18,7 @@ import type { LogReason, SyncLog } from "./SyncLog.js";
 import { errorArgs } from "./errorArgs.js";
 import { t } from "../i18n/index.js";
 import { TransferCancelled, SyncstoneApiError } from "./httpClient.js";
+import { isExternalPath } from "./pathGuard.js";
 
 /** Notes up to this size are kept as merge base and can be merged when edited on two devices. */
 const MERGE_MAX_BYTES = 1024 * 1024;
@@ -478,6 +479,7 @@ export class SyncEngine {
   }
 
   handleLocalEvent(type: LocalEventType, file: TAbstractFile): void {
+    if (isExternalPath(file.path)) return; // open here, but not part of the vault
     if (file instanceof TFile && type !== "modify") this.deps.fs.trackCase(type, file);
     if (this.deps.isPaused()) return;
     if (file instanceof TFolder) {
@@ -543,6 +545,7 @@ export class SyncEngine {
   }
 
   handleLocalRename(file: TAbstractFile, oldPath: string): void {
+    if (isExternalPath(file.path)) return;
     if (file instanceof TFile) this.deps.fs.trackCase("rename", file, oldPath);
     if (this.deps.isPaused()) return;
     if (file instanceof TFolder) {
