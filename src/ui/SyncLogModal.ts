@@ -186,7 +186,12 @@ function detail(entry: LogEntry): string {
       if (typeof first === "number") parts.push(formatSize(first));
       break;
     case "skipped":
-      if (typeof first === "number") parts.push(t("p.log.skippedSize", { size: formatSize(first) }));
+      if (typeof first !== "number") break;
+      parts.push(
+        typeof entry.args?.[1] === "number"
+          ? t("p.log.skippedAccount", { size: formatSize(first), limit: formatSize(entry.args[1]) })
+          : t("p.log.skippedSize", { size: formatSize(first) }),
+      );
       break;
     case "rename-up":
     case "rename-down":

@@ -6,7 +6,7 @@ import type SyncstonePlugin from "../main.js";
 import { localIndexNameFor, type LinkedVaultConfig } from "../types.js";
 import { VaultLinkError, type VaultLinkResult } from "../sync/VaultLinkManager.js";
 import { SyncstoneApiError } from "../sync/httpClient.js";
-import { formatBytes } from "../ui/historyFormat.js";
+import { baseName, formatBytes, parentOf } from "../ui/historyFormat.js";
 import { HOSTED_SERVER_URL, normalizeServerUrl } from "../hosted.js";
 import { openExternal } from "../openExternal.js";
 import { RELEASES_URL } from "../sync/compat.js";
@@ -89,6 +89,7 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
     this.renderPlanSection(containerEl);
     this.renderSyncStatusSection(containerEl);
     this.renderConfigSyncSection(containerEl);
+    this.renderSkippedSection(containerEl);
     this.renderAdvancedSection(containerEl);
   }
 
@@ -919,6 +920,21 @@ export class SyncstoneSettingsTab extends PluginSettingTab {
           this.plugin.refreshCollab();
         }),
       );
+  }
+
+  /** The files left out because of their size. Only there while there are any. */
+  private renderSkippedSection(parent: HTMLElement): void {
+    const files = this.plugin.skippedFiles?.list() ?? [];
+    if (files.length === 0) return;
+    const containerEl = this.section(parent, "skipped", t("p.skip.title"), { collapsible: true, summary: String(files.length) });
+    containerEl.createEl("p", { cls: "setting-item-description", text: t("p.skip.hint") });
+    for (const { path, size, reason, limit } of files) {
+      const why = t(reason === "device" ? "p.skip.device" : "p.skip.account", { limit: formatBytes(limit) });
+      const row = new Setting(containerEl).setName(baseName(path));
+      const folder = parentOf(path);
+      if (folder) row.descEl.createDiv({ text: folder });
+      row.descEl.createDiv({ text: `${formatBytes(size)} · ${why}` });
+    }
   }
 
   // ============================================================
