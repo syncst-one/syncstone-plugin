@@ -2,6 +2,7 @@ import type { App, TFile } from "obsidian";
 import { publicNoteUrl, sealBundle, toBase64, type PublishedBundle, type PublishedNote, type PublishOptions } from "@websync/shared";
 import type { CryptoService } from "../sync/CryptoService.js";
 import type { RemoteApiClient } from "../sync/RemoteApiClient.js";
+import { isExternalPath } from "../sync/pathGuard.js";
 
 /** Images embedded in a published note are inlined up to this much in total; further ones are left out. */
 const IMAGE_BUDGET_BYTES = 6 * 1024 * 1024;
@@ -53,7 +54,7 @@ export class PublishService {
       if (!name || images[name]) continue;
       const target = app.metadataCache.getFirstLinkpathDest(name, file.path);
       const mime = target ? IMAGE_MIME[target.extension.toLowerCase()] : undefined; // no SVG: it can carry scripts
-      if (!target || !mime) continue;
+      if (!target || !mime || isExternalPath(target.path)) continue;
       imageBytes += target.stat.size;
       if (imageBytes > IMAGE_BUDGET_BYTES) continue;
       images[name] = `data:${mime};base64,${toBase64(new Uint8Array(await app.vault.readBinary(target)))}`;

@@ -11,7 +11,7 @@ import { COMPAT_UNKNOWN, evaluateCompat, type CompatInfo } from "./sync/compat.j
 import { CryptoService } from "./sync/CryptoService.js";
 import { VaultLinkManager } from "./sync/VaultLinkManager.js";
 import { FileSystemAdapter } from "./sync/FileSystemAdapter.js";
-import { isProtectedPath } from "./sync/pathGuard.js";
+import { isExternalPath, isProtectedPath } from "./sync/pathGuard.js";
 import { LocalIndex } from "./sync/LocalIndex.js";
 import { SyncEngine } from "./sync/SyncEngine.js";
 import { ConfigSyncEngine } from "./sync/ConfigSyncEngine.js";
@@ -128,7 +128,7 @@ export default class SyncstonePlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => void this.ensureHistoryLeaf());
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
-        if (!(file instanceof TFile) || !this.settings.linkedVault) return;
+        if (!(file instanceof TFile) || isExternalPath(file.path) || !this.settings.linkedVault) return;
         menu.addItem((item) =>
           item
             .setTitle(t("p.history"))
@@ -633,6 +633,7 @@ export default class SyncstonePlugin extends Plugin {
         crypto: this.cryptoService,
         send: (message) => this.liveSyncClient?.send(message) ?? false,
         getFileId: async (path) => {
+          if (isExternalPath(path)) return null;
           try {
             return (await localIndex.getByPath(path))?.fileId ?? null;
           } catch {
@@ -769,7 +770,7 @@ export default class SyncstonePlugin extends Plugin {
 
   private addSiteMenuItems(menu: Menu, file: TFile | TFolder | unknown): void {
     const linked = this.settings.linkedVault;
-    if (!linked || linked.memberKey || !(file instanceof TFile || file instanceof TFolder)) return;
+    if (!linked || linked.memberKey || !(file instanceof TFile || file instanceof TFolder) || isExternalPath(file.path)) return;
     const service = this.siteService;
     if (!service?.ready) {
       // Loaded in the background; the entries show from the next time the menu opens.
