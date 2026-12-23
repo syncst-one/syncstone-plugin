@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Sync your vault across devices with end-to-end encryption.",
-  "packageManager": "pnpm@12.4.2",
+  "packageManager": "pnpm@12.30.1",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "tsc --noEmit && node esbuild.config.mjs production",
