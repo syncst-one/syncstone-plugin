@@ -36,7 +36,7 @@
   word-break: break-all;
 }
 
-.syncstone-status-icon-spin svg {
+.syncstone-status-icon-spin > svg {
   animation: syncstone-spin 1.2s linear infinite;
 }
 
@@ -71,18 +71,13 @@
   flex: none;
 }
 
-.syncstone-header-icon {
-  display: inline-flex;
-  align-items: center;
-}
-
 /* Storage full / account read-only: the sync icon turns into a red exclamation mark. */
-.syncstone-status-icon-alert {
+.syncstone-status-icon-alert > svg {
   color: var(--text-error);
 }
 
 /* An update is needed (plugin or self-hosted server): yellow, not red, nothing is broken or lost. */
-.syncstone-status-icon-warn {
+.syncstone-status-icon-warn > svg {
   color: var(--color-yellow);
 }
 

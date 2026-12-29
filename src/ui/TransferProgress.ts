@@ -80,7 +80,10 @@ export class ExplorerProgressRings {
   dispose(): void {
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
-    for (const ring of Array.from(document.querySelectorAll(`.${RING_CLASS}`))) ring.remove();
+    // By leaf, not by document: on phones the sidebar with the file explorer can be a document of its own.
+    for (const leaf of this.app.workspace.getLeavesOfType("file-explorer")) {
+      for (const ring of Array.from(leaf.view.containerEl.querySelectorAll(`.${RING_CLASS}`))) ring.remove();
+    }
   }
 
   private render(): void {
