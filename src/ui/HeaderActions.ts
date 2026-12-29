@@ -109,11 +109,12 @@ export class SyncstoneHeaderActions {
     el.empty();
     el.show();
 
-    const iconEl = el.createSpan({ cls: "syncstone-header-icon" });
-    setIcon(iconEl, described.icon);
-    iconEl.toggleClass("syncstone-status-icon-spin", described.spin);
-    iconEl.toggleClass("syncstone-status-icon-alert", described.alert ?? false);
-    iconEl.toggleClass("syncstone-status-icon-warn", described.warn ?? false);
+    // The icon has to be the button's own first child: with "Native interface" on (phones, Obsidian 1.16 and later) Obsidian draws
+    // the button itself and reads the icon from there. In a wrapper it is not found, and the button shows an empty circle.
+    setIcon(el, described.icon);
+    el.toggleClass("syncstone-status-icon-spin", described.spin);
+    el.toggleClass("syncstone-status-icon-alert", described.alert ?? false);
+    el.toggleClass("syncstone-status-icon-warn", described.warn ?? false);
 
     let tooltip = described.tooltip;
     if (presence && presence.length > 0) {
