@@ -140,6 +140,26 @@
   font-size: 9px;
 }
 
+/* Phones with Obsidian's native interface: the avatars stand in the header on their own, directly before the native buttons
+   (Obsidian keeps --native-header-actions-width free for those). */
+.syncstone-header-peers {
+  position: absolute;
+  inset-inline-end: calc(var(--size-4-3) + var(--native-header-actions-width, 0px) + 4px);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  height: var(--view-header-height);
+}
+
+.is-android .syncstone-header-peers {
+  inset-inline-end: calc(var(--size-4-1) + var(--native-header-actions-width, 0px) + 4px);
+}
+
+/* The title ends before them: room for two avatars and the "+N". */
+.syncstone-header-peers ~ .view-header-title-container {
+  margin-inline-end: 62px;
+}
+
 /* ---- Live collaboration: remote cursors (src/collab/remoteSelections.ts) ---
    Other devices' carets are drawn on a layer above the text, each with a name
    flag (`.cm-ySelectionInfo`). Shown permanently, in the interface font, so it
