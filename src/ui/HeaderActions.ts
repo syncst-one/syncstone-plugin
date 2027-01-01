@@ -21,8 +21,10 @@ import { describeStatus, type SyncstoneStatusBar } from "./StatusBar.js";
 
 const REFRESH_INTERVAL_MS = 1000;
 const ACTION_CLASS = "syncstone-header-action";
-/** The avatars as an element of their own in the header, see `renderPeersBesideButton`. */
-const PEERS_CLASS = "syncstone-header-peers";
+/** Our own button in the header on phones with Obsidian's native interface, see `ownButton`. */
+const OWN_BUTTON_CLASS = "syncstone-header-own";
+/** Obsidian's button for us, hidden while ours takes its place. */
+const REPLACED_CLASS = "syncstone-header-replaced";
 /** The phone's header is narrow: fewer avatars there (the rest is counted in "+N"). */
 const maxAvatars = (): number => (Platform.isMobile ? 2 : 3);
 
@@ -59,7 +61,7 @@ export class SyncstoneHeaderActions {
     for (const { el } of this.actions.values()) el.remove();
     this.actions.clear();
     // Also what an earlier instance of the plugin (reload, update) or a lost entry left behind in a tab header.
-    document.querySelectorAll(`.${ACTION_CLASS}, .${PEERS_CLASS}`).forEach((el) => el.remove());
+    document.querySelectorAll(`.${ACTION_CLASS}, .${OWN_BUTTON_CLASS}`).forEach((el) => el.remove());
   }
 
   refresh(): void {
@@ -112,39 +114,42 @@ export class SyncstoneHeaderActions {
 
     el.empty();
     el.show();
+    const target = this.ownButton(view, el, native, presence?.length ?? 0) ?? el;
 
-    // The icon has to be the button's own first child: with "Native interface" on (phones, Obsidian 1.16 and later) Obsidian draws
-    // the button itself and reads the icon from there. In a wrapper it is not found, and the button shows an empty circle.
-    setIcon(el, described.icon);
-    el.toggleClass("syncstone-status-icon-spin", described.spin);
-    el.toggleClass("syncstone-status-icon-alert", described.alert ?? false);
-    el.toggleClass("syncstone-status-icon-warn", described.warn ?? false);
+    // The icon has to be the button's own first child: where Obsidian draws the button itself it reads the icon from there. In a
+    // wrapper it is not found, and the button shows an empty circle.
+    setIcon(target, described.icon);
+    target.toggleClass("syncstone-status-icon-spin", described.spin);
+    target.toggleClass("syncstone-status-icon-alert", described.alert ?? false);
+    target.toggleClass("syncstone-status-icon-warn", described.warn ?? false);
 
     let tooltip = described.tooltip;
     if (presence && live !== null) {
-      if (!native) renderAvatars(el, presence);
+      renderAvatars(target, presence);
       tooltip = `${tooltip}\n${live}`;
     }
-    setTooltip(el, tooltip, { placement: "bottom" });
-    this.renderPeersBesideButton(view, el, native ? presence : null, live ?? "");
+    setTooltip(target, tooltip, { placement: "bottom" });
   }
 
   /**
-   * A button Obsidian draws itself shows one plain icon and nothing else of ours. The title next to it is still part of the page,
-   * so there the avatars stand in the header on their own, directly before the buttons.
+   * Phones with Obsidian's native interface: a button Obsidian draws itself is one plain icon, without avatars, colours or the
+   * spinning. The title next to the buttons is still part of the page, so our button stands there, directly before the native ones,
+   * and Obsidian's is hidden. Returns null where the normal button is used.
    */
-  private renderPeersBesideButton(view: ItemView, el: HTMLElement, presence: CollabPresence[] | null, label: string): void {
-    const actionsEl = el.parentElement;
-    const headerEl = actionsEl?.parentElement;
-    if (!actionsEl || !headerEl) return;
-    headerEl.querySelectorAll(`.${PEERS_CLASS}`).forEach((old) => old.remove());
-    if (!presence || presence.length === 0) return;
-    const peersEl = headerEl.createDiv({ cls: PEERS_CLASS });
+  private ownButton(view: ItemView, el: HTMLElement, native: boolean, peers: number): HTMLElement | null {
+    const headerEl = el.parentElement?.parentElement;
+    headerEl?.querySelectorAll(`.${OWN_BUTTON_CLASS}`).forEach((old) => old.remove());
+    const own = native && headerEl ? headerEl.createDiv({ cls: `${OWN_BUTTON_CLASS} clickable-icon view-action` }) : null;
+    el.toggleClass(REPLACED_CLASS, own !== null);
+    if (!own || !headerEl) return null;
     // First in the header: the title after it makes room with a sibling rule in styles.css. The place on screen comes from there too.
-    headerEl.prepend(peersEl);
-    renderAvatars(peersEl, presence);
-    peersEl.setAttribute("aria-label", label);
-    peersEl.addEventListener("click", (evt) => this.onClick(evt, view));
+    headerEl.prepend(own);
+    // iPhone: the native buttons float above the note, ours gets the same raised background.
+    own.toggleClass("mod-raised", !Platform.isAndroidApp);
+    const avatars = Math.min(peers, maxAvatars() + 1);
+    headerEl.style.setProperty("--syncstone-own-width", `${avatars === 0 ? 48 : 48 + 6 + 20 + 15 * (avatars - 1)}px`);
+    own.addEventListener("click", (evt) => this.onClick(evt, view));
+    return own;
   }
 
   private onClick(evt: MouseEvent, view: ItemView): void {
