@@ -140,24 +140,37 @@
   font-size: 9px;
 }
 
-/* Phones with Obsidian's native interface: the avatars stand in the header on their own, directly before the native buttons
+/* Phones with Obsidian's native interface: our button (icon, then avatars) stands in the header directly before the native ones
    (Obsidian keeps --native-header-actions-width free for those). */
-.syncstone-header-peers {
+.view-actions .syncstone-header-replaced {
+  display: none !important;
+}
+
+.is-phone .view-header .syncstone-header-own {
   position: absolute;
-  inset-inline-end: calc(var(--size-4-3) + var(--native-header-actions-width, 0px) + 4px);
+  inset-inline-end: calc(var(--size-4-3) + var(--native-header-actions-width, 0px) + 8px);
   z-index: 1;
   display: flex;
   align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: var(--syncstone-own-width, 48px);
   height: var(--view-header-height);
+  margin: 0;
+  padding: 0;
 }
 
-.is-android .syncstone-header-peers {
-  inset-inline-end: calc(var(--size-4-1) + var(--native-header-actions-width, 0px) + 4px);
+.is-phone.is-android .view-header .syncstone-header-own {
+  inset-inline-end: calc(var(--size-4-1) + var(--native-header-actions-width, 0px));
 }
 
-/* The title ends before them: room for two avatars and the "+N". */
-.syncstone-header-peers ~ .view-header-title-container {
-  margin-inline-end: 62px;
+.syncstone-header-own > * {
+  flex: none;
+}
+
+/* The title ends before it. */
+.syncstone-header-own ~ .view-header-title-container {
+  margin-inline-end: var(--syncstone-own-width, 48px);
 }
 
 /* ---- Live collaboration: remote cursors (src/collab/remoteSelections.ts) ---
