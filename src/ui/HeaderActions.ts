@@ -21,6 +21,8 @@ import { describeStatus, type SyncstoneStatusBar } from "./StatusBar.js";
 
 const REFRESH_INTERVAL_MS = 1000;
 const ACTION_CLASS = "syncstone-header-action";
+/** The avatars as an element of their own in the header, see `renderPeersBesideButton`. */
+const PEERS_CLASS = "syncstone-header-peers";
 /** The phone's header is narrow: fewer avatars there (the rest is counted in "+N"). */
 const maxAvatars = (): number => (Platform.isMobile ? 2 : 3);
 
@@ -57,7 +59,7 @@ export class SyncstoneHeaderActions {
     for (const { el } of this.actions.values()) el.remove();
     this.actions.clear();
     // Also what an earlier instance of the plugin (reload, update) or a lost entry left behind in a tab header.
-    document.querySelectorAll(`.${ACTION_CLASS}`).forEach((el) => el.remove());
+    document.querySelectorAll(`.${ACTION_CLASS}, .${PEERS_CLASS}`).forEach((el) => el.remove());
   }
 
   refresh(): void {
@@ -103,14 +105,8 @@ export class SyncstoneHeaderActions {
     const status = this.statusBar.computeStatus();
     const described = describeStatus(status, this.plugin.settings.lastSyncAt);
     const live = presence && presence.length > 0 ? t("p.liveWith", { names: presence.map((peer) => peer.name).join(", ") }) : null;
-    // No room for avatars in a button Obsidian draws itself: a "people" icon says that others are in the note. Only while all is well,
-    // a problem (offline, locked, storage full ...) stays visible.
-    const peopleIcon = live !== null && isNativeHeader() && (status.kind === "up-to-date" || status.kind === "syncing");
-    if (peopleIcon) {
-      described.icon = "users";
-      described.spin = false;
-    }
-    const signature = JSON.stringify([described.icon, described.spin, described.alert ?? false, described.warn ?? false, described.tooltip, presence, peopleIcon]);
+    const native = isNativeHeader();
+    const signature = JSON.stringify([described.icon, described.spin, described.alert ?? false, described.warn ?? false, described.tooltip, presence, native]);
     if (signature === action.signature) return;
     action.signature = signature;
 
@@ -126,19 +122,29 @@ export class SyncstoneHeaderActions {
 
     let tooltip = described.tooltip;
     if (presence && live !== null) {
-      const avatars = el.createSpan({ cls: "syncstone-avatars" });
-      const shown = maxAvatars();
-      for (const peer of presence.slice(0, shown)) {
-        const avatar = avatars.createSpan({ cls: "syncstone-avatar", text: initialOf(peer.name) });
-        avatar.style.backgroundColor = peer.color;
-      }
-      if (presence.length > shown) {
-        avatars.createSpan({ cls: "syncstone-avatar syncstone-avatar-more", text: `+${presence.length - shown}` });
-      }
-      // Obsidian's own button is read out with the first line only.
-      tooltip = peopleIcon ? `${live}\n${tooltip}` : `${tooltip}\n${live}`;
+      if (!native) renderAvatars(el, presence);
+      tooltip = `${tooltip}\n${live}`;
     }
     setTooltip(el, tooltip, { placement: "bottom" });
+    this.renderPeersBesideButton(view, el, native ? presence : null, live ?? "");
+  }
+
+  /**
+   * A button Obsidian draws itself shows one plain icon and nothing else of ours. The title next to it is still part of the page,
+   * so there the avatars stand in the header on their own, directly before the buttons.
+   */
+  private renderPeersBesideButton(view: ItemView, el: HTMLElement, presence: CollabPresence[] | null, label: string): void {
+    const actionsEl = el.parentElement;
+    const headerEl = actionsEl?.parentElement;
+    if (!actionsEl || !headerEl) return;
+    headerEl.querySelectorAll(`.${PEERS_CLASS}`).forEach((old) => old.remove());
+    if (!presence || presence.length === 0) return;
+    const peersEl = headerEl.createDiv({ cls: PEERS_CLASS });
+    // First in the header: the title after it makes room with a sibling rule in styles.css. The place on screen comes from there too.
+    headerEl.prepend(peersEl);
+    renderAvatars(peersEl, presence);
+    peersEl.setAttribute("aria-label", label);
+    peersEl.addEventListener("click", (evt) => this.onClick(evt, view));
   }
 
   private onClick(evt: MouseEvent, view: ItemView): void {
@@ -157,6 +163,19 @@ export class SyncstoneHeaderActions {
 /** Phones with "Native interface" on (Obsidian 1.16 and later): Obsidian draws the header buttons itself, one plain icon each. */
 function isNativeHeader(): boolean {
   return document.body.classList.contains("has-native-chrome");
+}
+
+/** Overlapping circles with the initials, in the colours of the cursors. */
+function renderAvatars(parent: HTMLElement, presence: CollabPresence[]): void {
+  const avatars = parent.createSpan({ cls: "syncstone-avatars" });
+  const shown = maxAvatars();
+  for (const peer of presence.slice(0, shown)) {
+    const avatar = avatars.createSpan({ cls: "syncstone-avatar", text: initialOf(peer.name) });
+    avatar.style.backgroundColor = peer.color;
+  }
+  if (presence.length > shown) {
+    avatars.createSpan({ cls: "syncstone-avatar syncstone-avatar-more", text: `+${presence.length - shown}` });
+  }
 }
 
 /** First visible character of the device name, for the avatar. */
