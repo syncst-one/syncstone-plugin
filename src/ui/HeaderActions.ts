@@ -102,7 +102,15 @@ export class SyncstoneHeaderActions {
     const presence = this.presenceOf(view);
     const status = this.statusBar.computeStatus();
     const described = describeStatus(status, this.plugin.settings.lastSyncAt);
-    const signature = JSON.stringify([described.icon, described.spin, described.alert ?? false, described.warn ?? false, described.tooltip, presence]);
+    const live = presence && presence.length > 0 ? t("p.liveWith", { names: presence.map((peer) => peer.name).join(", ") }) : null;
+    // No room for avatars in a button Obsidian draws itself: a "people" icon says that others are in the note. Only while all is well,
+    // a problem (offline, locked, storage full ...) stays visible.
+    const peopleIcon = live !== null && isNativeHeader() && (status.kind === "up-to-date" || status.kind === "syncing");
+    if (peopleIcon) {
+      described.icon = "users";
+      described.spin = false;
+    }
+    const signature = JSON.stringify([described.icon, described.spin, described.alert ?? false, described.warn ?? false, described.tooltip, presence, peopleIcon]);
     if (signature === action.signature) return;
     action.signature = signature;
 
@@ -117,7 +125,7 @@ export class SyncstoneHeaderActions {
     el.toggleClass("syncstone-status-icon-warn", described.warn ?? false);
 
     let tooltip = described.tooltip;
-    if (presence && presence.length > 0) {
+    if (presence && live !== null) {
       const avatars = el.createSpan({ cls: "syncstone-avatars" });
       const shown = maxAvatars();
       for (const peer of presence.slice(0, shown)) {
@@ -127,8 +135,8 @@ export class SyncstoneHeaderActions {
       if (presence.length > shown) {
         avatars.createSpan({ cls: "syncstone-avatar syncstone-avatar-more", text: `+${presence.length - shown}` });
       }
-      const live = t("p.liveWith", { names: presence.map((peer) => peer.name).join(", ") });
-      tooltip = `${tooltip}\n${live}`;
+      // Obsidian's own button is read out with the first line only.
+      tooltip = peopleIcon ? `${live}\n${tooltip}` : `${tooltip}\n${live}`;
     }
     setTooltip(el, tooltip, { placement: "bottom" });
   }
@@ -144,6 +152,11 @@ export class SyncstoneHeaderActions {
       menu.addSeparator();
     });
   }
+}
+
+/** Phones with "Native interface" on (Obsidian 1.16 and later): Obsidian draws the header buttons itself, one plain icon each. */
+function isNativeHeader(): boolean {
+  return document.body.classList.contains("has-native-chrome");
 }
 
 /** First visible character of the device name, for the avatar. */
